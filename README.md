@@ -3,6 +3,32 @@
 **어르신의 기억을 지키고, 가족을 다시 잇는 AI 동반자.**
 An AI companion that turns a senior's old photos and stories into a living memory graph — and brings the family back around those memories.
 
+## 타치 메신저 · Tachi Messenger (텔레그램 수준, 멀티 창)
+
+<http://localhost:4100/m>에서 열려요. 세 사람이 세 창에서 동시에 대화하는 데모는 [/m/stage](http://localhost:4100/m/stage)예요.
+
+- **세 가지 대화**
+  - **노인:타치**: 어머님과 타치의 1:1
+  - **그룹:타치(여럿)**: 가족방이에요. 타치의 메시지에 답장하면 타치가 대답해요
+  - **그룹원:타치**: 가족 한 명마다 따로 있는 타치 방이에요. 어머님 소식(공개된 것만), 가족방 요약, `/전달` 대신 전하기, 알림을 도와줘요
+- **텔레그램처럼**
+  - 보내면 바로 말풍선이 떠요 (🕓 → ✓ → ✓✓)
+  - 기기 캐시로 앱을 바로 열어요
+  - 긴 대화는 위로 올리면 이전 메시지를 이어서 불러와요
+  - 답장, 수정, 삭제, 반응(❤️), 검색, 입력 중·접속 상태, 고정, 폴더, 단축키(⌘K, Alt+↑↓)
+- **멀티 창**: 창을 3개까지 나란히 띄우고(⌘/Ctrl+클릭), 대화마다 새 창으로 띄울 수 있어요. 휴대폰에서는 창 띠로 바꿔요.
+- **측정** (로컬 Chromium)
+
+| 측정 | 결과 |
+|---|---|
+| 보내기 → 서버 확인 | p95 3 ms |
+| Enter → 말풍선 | 21 ms |
+| 대화 전환 | 20 ms |
+| 300개짜리 대화 열기 | 7 ms |
+| 캐시로 다시 열기 | 347 ms |
+
+설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요.
+
 ## 타치 추억책: 첫 시장 · Memory Book (the bootstrapping product)
 
 타치의 첫 시장은 **부모님의 칠순·팔순을 앞둔 40~50대 자녀**예요.

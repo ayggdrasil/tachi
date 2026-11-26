@@ -1,0 +1,11 @@
+{
+  "cold load → first message (no cache)": "567 ms",
+  "reload → first message (device cache)": "347 ms",
+  "windows open side by side": "3",
+  "Enter → bubble on screen": "21 ms",
+  "Enter → server-confirmed ✓": "21 ms",
+  "chat switch (click → window shows it)": "20 ms",
+  "open 300-message chat": "7 ms (40 rows in DOM)",
+  "scroll up: older messages paged in": "40 → 300 rows",
+  "phone horizontal overflow": "0px"
+}

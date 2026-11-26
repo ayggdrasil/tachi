@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Loader2 } from 'lucide-react';
 import type { CardAction, Message, User } from '../../../../shared/types';
 import { SYSTEM_ID, TACHI_ID, dateLabelL, timeLabelL } from '../../../../shared/constants';
@@ -44,7 +44,9 @@ export function MessageList({ roomId, variant, onOpenArtifact, onOpenRoom, empty
   const t = useT();
   const locale = useLocale();
   const room = useTachi(s => s.rooms.find(r => r.id === roomId));
-  const messages = useTachi(selectRoomMessages(roomId));
+  const allMessages = useTachi(selectRoomMessages(roomId));
+  // deleted-for-everyone messages (messenger) simply disappear here
+  const messages = useMemo(() => (allMessages.some(m => m.deleted) ? allMessages.filter(m => !m.deleted) : allMessages), [allMessages]);
   const users = useTachi(s => s.users);
   const meId = useTachi(s => s.meId);
   const typing = useTachi(s => s.typing[roomId]);

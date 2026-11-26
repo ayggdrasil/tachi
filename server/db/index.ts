@@ -45,6 +45,23 @@ class MessageRepo {
     const row = this.db.prepare('SELECT data FROM messages WHERE id = ?').get(id) as { data: string } | undefined;
     return row ? (JSON.parse(row.data) as Message) : undefined;
   }
+  /** messages strictly older than `before` (oldest first) */
+  byRoomBefore(roomId: string, before: string, limit: number): Message[] {
+    const rows = this.db.prepare(
+      `SELECT data FROM (SELECT data, created_at AS c, rowid AS r FROM messages WHERE room_id = ? AND created_at < ? ORDER BY c DESC, r DESC LIMIT ?)
+       ORDER BY c, r`,
+    ).all(roomId, before, limit) as { data: string }[];
+    return rows.map(r => JSON.parse(r.data) as Message);
+  }
+  /** raw text search inside the given rooms, newest first (callers must re-check the projected text) */
+  search(roomIds: string[], q: string, limit: number): Message[] {
+    if (!roomIds.length || !q) return [];
+    const rows = this.db.prepare(
+      `SELECT data FROM messages WHERE room_id IN (${roomIds.map(() => '?').join(',')})
+       AND instr(lower(json_extract(data, '$.text')), lower(?)) > 0 ORDER BY created_at DESC LIMIT ?`,
+    ).all(...roomIds, q, limit) as { data: string }[];
+    return rows.map(r => JSON.parse(r.data) as Message);
+  }
   byRoom(roomId: string, limit = 200): Message[] {
     const rows = this.db.prepare(
       `SELECT data FROM (SELECT data, created_at AS c, rowid AS r FROM messages WHERE room_id = ? ORDER BY c DESC, r DESC LIMIT ?)

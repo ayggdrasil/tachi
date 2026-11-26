@@ -2,7 +2,7 @@
 // FROZEN API — pages use: initTachi(userId), useTachi(selector), tachi.* commands.
 import { useSyncExternalStore } from 'react';
 import type {
-  ApiKeyResult,
+  ApiKeyResult, ReplyRef, SendAck,
   Artifact, ArtifactPatch, Bootstrap, Locale, Contact, DemoState, GraphDelta, GraphEdge, GraphNode, HealthSummary, ID,
   Memory, Message, ModelKey, ModelState, Poll, Presence, PrivacyCategory, PrivacySettings, ProactiveKind, Room,
   TaskActionKind, TaskStatus, Trip, User, Visibility,
@@ -36,13 +36,21 @@ export interface TachiState {
   messageTick: number;
   /** product language (from the server); before bootstrap: ?lang= or the browser language */
   locale: Locale;
+  // ── messenger (additive) ──
+  /** room id → older messages exist on the server (room:history) */
+  hasMore: Record<ID, boolean>;
+  /** the store was filled from the device cache and the server has not answered yet */
+  cached: boolean;
 }
+
+/** Client-only flags on optimistic messages. */
+export type LocalMessage = Message & { _pending?: boolean; _failed?: boolean; _localUrl?: string };
 
 const initial: TachiState = {
   status: 'idle', meId: null, me: null, users: {}, contacts: [], rooms: [], messages: {}, memories: [],
   artifacts: {}, polls: {}, trips: {}, privacy: null, health: null, models: null, demo: null,
   presence: { claimed: [], online: [] }, graph: { nodes: {}, edges: {} }, freshGraphIds: [], typing: {},
-  toasts: [], messageTick: 0, locale: initialLocale(),
+  toasts: [], messageTick: 0, locale: initialLocale(), hasMore: {}, cached: false,
 };
 
 function initialLocale(): Locale {
@@ -63,6 +71,8 @@ function set(patch: Partial<TachiState> | ((s: TachiState) => Partial<TachiState
 }
 
 export function getState(): TachiState { return state; }
+/** Non-React subscription (messenger cache writer). */
+export function subscribe(cb: () => void): () => void { listeners.add(cb); return () => { listeners.delete(cb); }; }
 
 export function useTachi<T>(selector: (s: TachiState) => T): T {
   return useSyncExternalStore(
@@ -90,9 +100,17 @@ function mergeGraph(g: TachiState['graph'], d: GraphDelta): TachiState['graph'] 
 }
 
 function applyBootstrap(b: Bootstrap) {
+  // optimistic messages not yet confirmed survive a reconnect (they are re-sent by their own ack/timeout logic)
+  const messages: Record<ID, Message[]> = { ...b.messages };
+  for (const [rid, list] of Object.entries(state.messages)) {
+    const local = (list as LocalMessage[]).filter(m => m._pending || m._failed);
+    if (local.length && messages[rid]) messages[rid] = [...messages[rid].filter(m => !local.some(l => l.clientId && l.clientId === m.clientId)), ...local];
+  }
+  const hasMore: Record<ID, boolean> = {};
+  for (const [rid, list] of Object.entries(b.messages)) hasMore[rid] = list.length >= (helloLimit ?? 200);
   set({
-    status: 'ready', error: undefined, meId: b.me.id, me: b.me, users: byId(b.users), contacts: b.contacts,
-    rooms: b.rooms, messages: b.messages, memories: b.memories, artifacts: byId(b.artifacts), polls: byId(b.polls),
+    status: 'ready', error: undefined, meId: b.me.id, me: b.me, users: byId(b.users), contacts: b.contacts, cached: false, hasMore,
+    rooms: b.rooms, messages, memories: b.memories, artifacts: byId(b.artifacts), polls: byId(b.polls),
     trips: byId(b.trips), privacy: b.privacy, health: b.health, models: b.models, demo: b.demo, presence: b.presence,
     graph: mergeGraph({ nodes: {}, edges: {} }, b.graph), freshGraphIds: [], typing: {},
     locale: b.locale ?? b.demo?.locale ?? state.locale,
@@ -102,6 +120,9 @@ function applyBootstrap(b: Bootstrap) {
 
 let wired = false;
 let currentUser: ID | null = null;
+/** messenger: messages per room in the bootstrap (older ones are paged in with room:history) */
+let helloLimit: number | undefined;
+export function setHelloLimit(n: number | undefined): void { helloLimit = n; }
 
 let helloSeq = 0;
 function hello() {
@@ -110,7 +131,7 @@ function hello() {
   set({ status: 'connecting' });
   // No ack within 8s → recoverable error state (the retry button calls initTachi(id, true)).
   const timer = setTimeout(() => { if (seq === helloSeq && state.status === 'connecting') set({ status: 'error', error: '서버 응답이 없어요' }); }, 8000);
-  getSocket().timeout(8000).emit('hello', { userId: currentUser, assisted: isEmbedded(), key: directorKey() }, (err: Error | null, res: Bootstrap | { error: string }) => {
+  getSocket().timeout(8000).emit('hello', { userId: currentUser, assisted: isEmbedded(), key: directorKey(), ...(helloLimit ? { limit: helloLimit } : {}) }, (err: Error | null, res: Bootstrap | { error: string }) => {
     clearTimeout(timer);
     if (seq !== helloSeq) return;
     if (err) set({ status: 'error', error: '서버 응답이 없어요' });
@@ -127,17 +148,26 @@ function wire() {
   s.on('disconnect', () => set({ status: 'connecting' }));
   s.on('connect_error', () => { if (state.status !== 'ready') set({ status: 'error', error: '서버에 연결하지 못했어요' }); });
   s.on('reset', hello);
-  s.on('message:new', m => set(st => ({
-    messages: { ...st.messages, [m.roomId]: [...(st.messages[m.roomId] ?? []).filter(x => x.id !== m.id), m] },
-    rooms: st.rooms.map(r => (r.id === m.roomId ? { ...r, lastMessageAt: m.createdAt } : r)),
+  s.on('message:new', m => set(st => {
+    const list = st.messages[m.roomId] ?? [];
+    // my own optimistic bubble is swapped in place (no jump, no duplicate)
+    const i = m.clientId ? list.findIndex(x => x.clientId === m.clientId) : -1;
+    const next = i >= 0 ? list.map((x, j) => (j === i ? m : x)).filter((x, j) => j === i || x.id !== m.id) : [...list.filter(x => x.id !== m.id), m];
+    return {
+    messages: { ...st.messages, [m.roomId]: next },
+    rooms: st.rooms.map(r => (r.id === m.roomId ? { ...r, lastMessageAt: m.createdAt, reads: m.senderId !== 'system' ? { ...r.reads, [m.senderId]: m.createdAt } : r.reads } : r)),
     typing: Object.fromEntries(Object.entries(st.typing).filter(([rid, t]) => !(rid === m.roomId && t.userId === m.senderId))),
     messageTick: st.messageTick + 1,
+  }; }));
+  s.on('room:read', ({ roomId, userId, at }) => set(st => ({
+    rooms: st.rooms.map(r => (r.id === roomId && !((r.reads?.[userId] ?? '') >= at) ? { ...r, reads: { ...r.reads, [userId]: at } } : r)),
   })));
   s.on('message:update', m => set(st => ({
     messages: { ...st.messages, [m.roomId]: (st.messages[m.roomId] ?? []).map(x => (x.id === m.id ? m : x)) },
   })));
   s.on('typing', ({ roomId, userId }) => set(st => ({ typing: { ...st.typing, [roomId]: { userId, until: Date.now() + 6000 } } })));
-  s.on('room:upsert', r => set(st => ({ rooms: upsertList(st.rooms, r) })));
+  // a room that appears live has no older history than what arrives live
+  s.on('room:upsert', r => set(st => ({ rooms: upsertList(st.rooms, r), hasMore: r.id in st.hasMore ? st.hasMore : { ...st.hasMore, [r.id]: false } })));
   s.on('user:upsert', u => set(st => ({ users: { ...st.users, [u.id]: u }, me: st.meId === u.id ? u : st.me })));
   s.on('contact:upsert', c => set(st => ({ contacts: upsertList(st.contacts, c) })));
   s.on('memory:upsert', m => set(st => ({ memories: upsertList(st.memories, m) })));
@@ -176,8 +206,123 @@ export function initTachi(userId: ID, force = false) {
   else { set({ status: 'connecting' }); s.connect(); }
 }
 
+// ── Messenger helpers ───────────────────────────────────────────────────────
+const newClientId = (): string => `c_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+function patchLocal(roomId: ID, clientId: string, patch: Partial<LocalMessage>) {
+  set(st => ({ messages: { ...st.messages, [roomId]: (st.messages[roomId] ?? []).map(x => (x.clientId === clientId && (x as LocalMessage)._pending !== undefined ? { ...x, ...patch } : x)) } }));
+}
+function emitSend(roomId: ID, clientId: string, p: { text?: string; photoUrl?: string; replyToId?: ID }) {
+  (getSocket().timeout(10000) as unknown as { emit: (ev: 'message:send', p: unknown, cb: (err: Error | null, r?: SendAck) => void) => void })
+    .emit('message:send', { roomId, clientId, ...p }, (err, r) => {
+      if (err || !r?.ok) { patchLocal(roomId, clientId, { _pending: false, _failed: true }); return; }
+      // the echo usually arrives first and already replaced the bubble; otherwise confirm it in place
+      patchLocal(roomId, clientId, { id: r.id!, createdAt: r.createdAt!, _pending: false, _failed: false });
+    });
+}
+function writeAck(ev: 'message:edit' | 'message:delete' | 'message:react', p: unknown): Promise<SendAck> {
+  return new Promise(resolve => {
+    (getSocket().timeout(8000) as unknown as { emit: (ev: string, p: unknown, cb: (err: Error | null, r?: SendAck) => void) => void })
+      .emit(ev, p, (err, r) => resolve(err ? { ok: false, error: 'timeout' } : (r ?? { ok: false })));
+  });
+}
+
+/** Fill the store from the device cache so the messenger paints instantly; the server bootstrap replaces it. */
+export function hydrateFromCache(c: { me: User; users: User[]; rooms: Room[]; messages: Record<ID, Message[]> }): void {
+  if (state.status === 'ready') return;
+  set({ me: c.me, meId: c.me.id, users: byId(c.users), rooms: c.rooms, messages: c.messages, cached: true });
+}
+
 // ── Commands ────────────────────────────────────────────────────────────────
 export const tachi = {
+  /** Optimistic send (messenger): the bubble appears now, is confirmed by the ack/echo, and can be retried if it failed. */
+  sendMessage(roomId: ID, text: string, opts: { replyTo?: Message } = {}): string | undefined {
+    const t = text.trim();
+    const me = state.meId;
+    if (!t || !me) return undefined;
+    const clientId = newClientId();
+    const replyTo: ReplyRef | undefined = opts.replyTo ? { id: opts.replyTo.id, senderId: opts.replyTo.senderId, kind: opts.replyTo.kind, text: opts.replyTo.text.slice(0, 140) } : undefined;
+    const local: LocalMessage = { id: clientId, clientId, roomId, senderId: me, kind: 'text', text: t, createdAt: new Date().toISOString(), _pending: true, ...(replyTo ? { replyTo } : {}) };
+    set(st => ({ messages: { ...st.messages, [roomId]: [...(st.messages[roomId] ?? []), local] }, messageTick: st.messageTick + 1 }));
+    emitSend(roomId, clientId, { text: t, replyToId: opts.replyTo?.id });
+    return clientId;
+  },
+  /** Optimistic photo: local preview right away, upload, then send. */
+  async sendPhotoMessage(roomId: ID, file: File | Blob): Promise<void> {
+    const me = state.meId;
+    if (!me) return;
+    const clientId = newClientId();
+    const localUrl = URL.createObjectURL(file);
+    const local: LocalMessage = { id: clientId, clientId, roomId, senderId: me, kind: 'photo', text: '', payload: { type: 'photo', url: localUrl }, createdAt: new Date().toISOString(), _pending: true, _localUrl: localUrl };
+    set(st => ({ messages: { ...st.messages, [roomId]: [...(st.messages[roomId] ?? []), local] }, messageTick: st.messageTick + 1 }));
+    try { emitSend(roomId, clientId, { photoUrl: await uploadPhoto(file) }); }
+    catch { patchLocal(roomId, clientId, { _pending: false, _failed: true }); }
+  },
+  retryMessage(roomId: ID, clientId: string) {
+    const m = (state.messages[roomId] ?? []).find(x => x.clientId === clientId) as LocalMessage | undefined;
+    if (!m || !m._failed || m.kind !== 'text') return;
+    patchLocal(roomId, clientId, { _failed: false, _pending: true });
+    emitSend(roomId, clientId, { text: m.text, replyToId: m.replyTo?.id });
+  },
+  discardMessage(roomId: ID, clientId: string) {
+    set(st => ({ messages: { ...st.messages, [roomId]: (st.messages[roomId] ?? []).filter(x => !(x.clientId === clientId && ((x as LocalMessage)._failed || (x as LocalMessage)._pending))) } }));
+  },
+  editMessage(messageId: ID, text: string) { return writeAck('message:edit', { messageId, text }); },
+  deleteMessage(messageId: ID) { return writeAck('message:delete', { messageId }); },
+  /** Optimistic reaction toggle (the server's update overwrites it a moment later). */
+  react(roomId: ID, messageId: ID, emoji: string) {
+    const me = state.meId;
+    if (me) {
+      set(st => ({ messages: { ...st.messages, [roomId]: (st.messages[roomId] ?? []).map(m => {
+        if (m.id !== messageId) return m;
+        const had = m.reactions?.[emoji]?.includes(me);
+        const next: Record<string, ID[]> = {};
+        for (const [e, ids] of Object.entries(m.reactions ?? {})) { const left = ids.filter(id => id !== me); if (left.length) next[e] = left; }
+        if (!had) next[emoji] = [...(next[emoji] ?? []), me];
+        return { ...m, reactions: Object.keys(next).length ? next : undefined };
+      }) } }));
+    }
+    return writeAck('message:react', { messageId, emoji });
+  },
+  /** Tell the room I've read it (local first, so badges clear instantly). */
+  markRead(roomId: ID) {
+    const me = state.meId;
+    const room = state.rooms.find(r => r.id === roomId);
+    const last = [...(state.messages[roomId] ?? [])].reverse().find(m => !(m as LocalMessage)._pending && !(m as LocalMessage)._failed);
+    if (!me || !room || !last || (room.reads?.[me] ?? '') >= last.createdAt) return;
+    set(st => ({ rooms: st.rooms.map(r => (r.id === roomId ? { ...r, reads: { ...r.reads, [me]: last.createdAt } } : r)) }));
+    getSocket().emit('room:read', { roomId, at: last.createdAt });
+  },
+  /** Page in older messages (prepended). Resolves with how many arrived. */
+  loadOlder(roomId: ID, limit = 50): Promise<number> {
+    const list = state.messages[roomId] ?? [];
+    const oldest = list.find(m => !(m as LocalMessage)._pending && !(m as LocalMessage)._failed);
+    if (!oldest || state.hasMore[roomId] === false) return Promise.resolve(0);
+    return new Promise(resolve => {
+      getSocket().timeout(8000).emit('room:history', { roomId, before: oldest.createdAt, limit }, (err: Error | null, r: { messages: Message[]; hasMore: boolean } | { error: string }) => {
+        if (err || !r || 'error' in r) { resolve(0); return; }
+        set(st => {
+          const cur = st.messages[roomId] ?? [];
+          const known = new Set(cur.map(m => m.id));
+          const older = r.messages.filter(m => !known.has(m.id));
+          return { messages: { ...st.messages, [roomId]: [...older, ...cur] }, hasMore: { ...st.hasMore, [roomId]: r.hasMore } };
+        });
+        resolve(r.messages.length);
+      });
+    });
+  },
+  search(q: string): Promise<Message[]> {
+    return new Promise(resolve => {
+      getSocket().timeout(8000).emit('message:search', { q }, (err: Error | null, r: { hits: Message[] } | { error: string }) => resolve(err || !r || 'error' in r ? [] : r.hits));
+    });
+  },
+  /** Get-or-create my private room with Tachi. */
+  personalRoom(): Promise<Room> {
+    return new Promise((resolve, reject) => getSocket().emit('room:personal', {}, r => {
+      if ('error' in r) { reject(new Error(r.error)); return; }
+      set(st => ({ rooms: upsertList(st.rooms, r), hasMore: r.id in st.hasMore ? st.hasMore : { ...st.hasMore, [r.id]: false } }));
+      resolve(r);
+    }));
+  },
   send(roomId: ID, text: string) {
     const t = text.trim();
     if (t) getSocket().emit('message:send', { roomId, text: t });

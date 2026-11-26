@@ -15,7 +15,10 @@ const OrderDone = lazy(() => import('./pages/book/OrderDone'));
 const FamilyWorkspace = lazy(() => import('./pages/book/FamilyWorkspace'));
 const SeniorStory = lazy(() => import('./pages/book/SeniorStory'));
 const OpsConsole = lazy(() => import('./pages/book/OpsConsole'));
-const BOOK_PATHS = /^\/(book|b|s|ops)(\/|$)/;
+const BOOK_PATHS = /^\/(book|b|s|ops|m)(\/|$)/;
+// Tachi Messenger (Telegram-grade, multi-window)
+const Messenger = lazy(() => import('./pages/messenger/Messenger'));
+const MultiStage = lazy(() => import('./pages/messenger/MultiStage'));
 
 export default function App() {
   const { pathname } = useLocation();
@@ -35,6 +38,8 @@ export default function App() {
           <Route path="/b/:token" element={<FamilyWorkspace />} />
           <Route path="/s/:token" element={<SeniorStory />} />
           <Route path="/ops" element={<OpsConsole />} />
+          <Route path="/m" element={<Messenger />} />
+          <Route path="/m/stage" element={<MultiStage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

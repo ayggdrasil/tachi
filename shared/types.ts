@@ -32,7 +32,7 @@ export interface Contact {
 // ── Rooms & messages ────────────────────────────────────────────────────────
 export type Locale = 'en' | 'ko';   // product language: English by default, Korean optional
 
-export type RoomType = 'tachi' | 'family' | 'side' | 'dm';   // dm = person-to-person 1:1 chat (no Tachi)
+export type RoomType = 'tachi' | 'family' | 'side' | 'dm' | 'personal';   // dm = person-to-person 1:1 chat (no Tachi); personal = one family member ↔ Tachi
 
 export interface Room {
   id: ID;
@@ -43,6 +43,8 @@ export interface Room {
   createdAt: ISODate;
   pollId?: ID;            // side rooms created for scheduling
   lastMessageAt?: ISODate;
+  /** messenger: last message time each member has read (Tachi reads the moment it starts answering) */
+  reads?: Record<ID, ISODate>;
 }
 
 export type MessageKind =
@@ -104,7 +106,21 @@ export interface Message {
   actions?: CardAction[]; // buttons on cards / Tachi messages
   meta?: MessageMeta;
   createdAt: ISODate;
+  // ── messenger (additive) ──
+  /** the sender's optimistic id, echoed back so the client swaps its pending bubble in place */
+  clientId?: string;
+  /** reply quote, snapshotted when sent (the original may later be edited or deleted) */
+  replyTo?: ReplyRef;
+  editedAt?: ISODate;
+  /** deleted for everyone: text and payload are cleared, the id stays so clients can drop it */
+  deleted?: boolean;
+  /** emoji → user ids who reacted */
+  reactions?: Record<string, ID[]>;
 }
+
+export interface ReplyRef { id: ID; senderId: ID; text: string; kind: MessageKind }
+/** Reactions the messenger offers (Telegram-style quick set). */
+export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'] as const;
 
 export type MessagePayload =
   | PhotoPayload
@@ -486,7 +502,10 @@ export interface DemoState {
 
 export type ProactiveKind = 'morning' | 'memory' | 'evening' | 'ask_photo';
 
-export interface Presence { claimed: ID[]; online: ID[] }
+export interface Presence { claimed: ID[]; online: ID[]; /** messenger: when each persona was last connected */ lastSeen?: Record<ID, ISODate> }
+
+/** Ack for messenger writes. */
+export interface SendAck { ok: boolean; id?: ID; createdAt?: ISODate; error?: string }
 
 export interface Bootstrap {
   me: User;
@@ -509,8 +528,21 @@ export interface Bootstrap {
 
 // ── Socket events ───────────────────────────────────────────────────────────
 export interface ClientToServerEvents {
-  hello: (p: { userId: ID; assisted?: boolean /* embedded in the Director stage: bots may fill in schedule answers */; key?: string /* director key when TACHI_DIRECTOR_KEY is set */ }, ack: (b: Bootstrap | { error: string }) => void) => void;
-  'message:send': (p: { roomId: ID; text?: string; photoUrl?: string }) => void;
+  hello: (p: { userId: ID; assisted?: boolean /* embedded in the Director stage: bots may fill in schedule answers */; key?: string /* director key when TACHI_DIRECTOR_KEY is set */
+    /** messenger: messages per room in the bootstrap (20–200, default 200); older ones come from room:history */ limit?: number }, ack: (b: Bootstrap | { error: string }) => void) => void;
+  /** clientId + ack: optimistic send (the stored message echoes clientId); replyToId quotes a message in the same room */
+  'message:send': (p: { roomId: ID; text?: string; photoUrl?: string; clientId?: string; replyToId?: ID }, ack?: (r: SendAck) => void) => void;
+  'message:edit': (p: { messageId: ID; text: string }, ack?: (r: SendAck) => void) => void;
+  'message:delete': (p: { messageId: ID }, ack?: (r: SendAck) => void) => void;
+  'message:react': (p: { messageId: ID; emoji: string }, ack?: (r: SendAck) => void) => void;
+  /** I have read the room up to `at` (default: its latest message) */
+  'room:read': (p: { roomId: ID; at?: ISODate }) => void;
+  /** older messages before `before` (oldest first) */
+  'room:history': (p: { roomId: ID; before: ISODate; limit?: number }, ack: (r: { messages: Message[]; hasMore: boolean } | { error: string }) => void) => void;
+  /** get-or-create my private room with Tachi (the senior gets her Tachi room) */
+  'room:personal': (p: Record<string, never>, ack: (room: Room | { error: string }) => void) => void;
+  /** search my rooms (projected for me: hidden content is never matched) */
+  'message:search': (p: { q: string; roomId?: ID }, ack: (r: { hits: Message[] } | { error: string }) => void) => void;
   action: (p: { roomId: ID; messageId: ID; actionId: string; data?: Record<string, unknown> }, ack?: (r: { ok: boolean; error?: string; message?: string }) => void) => void;
   typing: (p: { roomId: ID }) => void;
   'room:create': (p: { title: string; memberIds: ID[] }, ack: (room: Room | { error: string }) => void) => void;
@@ -545,6 +577,8 @@ export interface ServerToClientEvents {
   'message:update': (m: Message) => void;
   typing: (p: { roomId: ID; userId: ID }) => void;
   'room:upsert': (r: Room) => void;
+  /** messenger read receipt */
+  'room:read': (p: { roomId: ID; userId: ID; at: ISODate }) => void;
   'user:upsert': (u: User) => void;
   'contact:upsert': (c: Contact) => void;
   'memory:upsert': (m: Memory) => void;

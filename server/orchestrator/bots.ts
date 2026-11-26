@@ -62,7 +62,7 @@ export async function botSpeak(
   if (stored && !visibleTo(user.id, stored)) return null;
   emitTyping(roomId, user.id);
   // context is what this persona may see right now (privacy-projected), not the raw stored history
-  const recent = ctx.db.messages.byRoom(roomId, 8).map(m => messageFor(user.id, m)).map(m => ({ sender: displayName(m.senderId), text: m.text }));
+  const recent = ctx.db.messages.byRoom(roomId, 8).filter(m => !m.deleted).map(m => messageFor(user.id, m)).map(m => ({ sender: displayName(m.senderId), text: m.text }));
   const ownRecent = ctx.db.messages.byRoom(roomId, 60).filter(m => m.senderId === user.id && m.text).slice(-4).map(m => m.text);
   const ai = await ctx.brain.botReply({ persona: user, senior: senior(), recent, trigger, ownRecent });
   const text = (ai.value ?? '').trim();

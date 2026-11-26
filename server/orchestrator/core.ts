@@ -1,10 +1,10 @@
 // Core helpers: clock, post/emit helpers, viewer-aware emitters.
 import {
-  DAILY_REPORT_TIME, DIRECTOR_ID, SENIOR_ID, TACHI_ID, isKinRelation, usersFor,
+  DAILY_REPORT_TIME, DIRECTOR_ID, SENIOR_ID, SYSTEM_ID, TACHI_ID, isKinRelation, usersFor,
 } from '../../shared/constants';
 import type {
-  Artifact, DemoState, GraphDelta, HealthSummary, ID, Memory, Message, MessageKind, MessageMeta, MessagePayload, CardAction,
-  Poll, Presence, PrivacySettings, ReportSession, Room, Trip, User,
+  Artifact, DemoState, GraphDelta, HealthSummary, ID, ISODate, Memory, Message, MessageKind, MessageMeta, MessagePayload, CardAction,
+  Poll, Presence, PrivacySettings, ReplyRef, ReportSession, Room, Trip, User,
 } from '../../shared/types';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
@@ -158,6 +158,8 @@ export interface PostInput {
   quickReplies?: string[];
   actions?: CardAction[];
   meta?: MessageMeta;
+  clientId?: string;
+  replyTo?: ReplyRef;
 }
 
 export function post(roomId: ID, input: PostInput): Message {
@@ -165,7 +167,12 @@ export function post(roomId: ID, input: PostInput): Message {
   if (isStale()) return m; // the demo was reset while this flow was running: drop silently
   ctx.db.messages.insert(m);
   const room = ctx.db.rooms.get(roomId);
-  if (room) { room.lastMessageAt = m.createdAt; ctx.db.rooms.put(room); }
+  if (room) {
+    room.lastMessageAt = m.createdAt;
+    // whoever speaks has read the room up to their own message (clients infer this from message:new)
+    if (input.senderId !== SYSTEM_ID && room.memberIds.includes(input.senderId)) room.reads = { ...room.reads, [input.senderId]: m.createdAt };
+    ctx.db.rooms.put(room);
+  }
   emitMessage('message:new', m);
   return m;
 }
@@ -377,7 +384,30 @@ export function projectMessage(viewerId: ID, m: Message): Message {
 
 /** A stored message as `viewerId` may see it right now (privacy projection + hidden-title scrubbing). */
 export function messageFor(viewerId: ID, m: Message): Message {
-  return seesAll(viewerId) ? m : scrubHiddenTitles(viewerId, projectMessage(viewerId, m));
+  const out = seesAll(viewerId) ? m : scrubHiddenTitles(viewerId, projectMessage(viewerId, m));
+  return out.replyTo ? { ...out, replyTo: replyFor(viewerId, out.replyTo) } : out;
+}
+
+/** A reply quote as the viewer may see it NOW: follows edits and deletes, and inherits the original's privacy projection. */
+function replyFor(viewerId: ID, r: ReplyRef): ReplyRef {
+  const orig = ctx.db.messages.get(r.id);
+  if (!orig || orig.deleted) return { ...r, text: '' };
+  const seen = seesAll(viewerId) ? orig : scrubHiddenTitles(viewerId, projectMessage(viewerId, orig));
+  return { id: orig.id, senderId: orig.senderId, kind: orig.kind, text: clipText(seen.text, 140) };
+}
+const clipText = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+// ── read receipts ───────────────────────────────────────────────────────────
+/** Record that `userId` has read `roomId` up to `at` (never moves backwards) and tell the room. */
+export function markRead(roomId: ID, userId: ID, at: ISODate): void {
+  if (isStale() || isDirector(userId)) return;
+  const room = ctx.db.rooms.get(roomId);
+  if (!room || !room.memberIds.includes(userId)) return;
+  const prev = room.reads?.[userId];
+  if (prev && prev >= at) return;
+  room.reads = { ...room.reads, [userId]: at };
+  ctx.db.rooms.put(room);
+  ctx.io.to(roomChannel(roomId)).emit('room:read', { roomId, userId, at });
 }
 
 /** Replace titles of memories the family cannot see inside any serializable value (artifacts, trips, chat text). */
@@ -479,9 +509,12 @@ export function emitRoomTo(room: Room): void {
   ctx.io.to(chans).emit('room:upsert', room);
 }
 
+const lastSeenAt = new Map<ID, ISODate>();
+/** The persona's last device just disconnected (messenger "last seen"). */
+export function noteLastSeen(userId: ID): void { lastSeenAt.set(userId, nowIso()); }
 export function presence(): Presence {
   const claimed = [...ctx.claims.entries()].filter(([, s]) => s.size > 0).map(([id]) => id);
-  return { claimed, online: claimed };
+  return { claimed, online: claimed, lastSeen: Object.fromEntries(lastSeenAt) };
 }
 export function emitPresence(): void { ctx.io.emit('presence:update', presence()); }
 

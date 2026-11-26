@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Clapperboard, Smartphone } from 'lucide-react';
+import { ChevronRight, Clapperboard, LayoutGrid, MessagesSquare, Smartphone } from 'lucide-react';
 import { usersFor } from '../../../shared/constants';
 import { rememberPersona } from '../lib/store';
 import { Avatar } from '../components/common/Avatar';
@@ -56,6 +56,26 @@ export default function Landing() {
                 </button>
               </li>
             ))}
+            <li>
+              <button className="ld-row" onClick={() => nav('/m')}>
+                <span className="ld-dir" aria-hidden><MessagesSquare size={20} strokeWidth={1.5} /></span>
+                <span className="ld-row-main">
+                  <span className="ld-name">{t('ld.messenger')}</span>
+                  <span className="ld-role">{t('ld.messengerRole')}</span>
+                </span>
+                <ChevronRight size={18} strokeWidth={1.5} aria-hidden />
+              </button>
+            </li>
+            <li>
+              <button className="ld-row" onClick={() => nav('/m/stage')}>
+                <span className="ld-dir" aria-hidden><LayoutGrid size={20} strokeWidth={1.5} /></span>
+                <span className="ld-row-main">
+                  <span className="ld-name">{t('ld.stage')}</span>
+                  <span className="ld-role">{t('ld.stageRole')}</span>
+                </span>
+                <ChevronRight size={18} strokeWidth={1.5} aria-hidden />
+              </button>
+            </li>
             <li>
               <button className="ld-row" onClick={() => go('director')} disabled={!lan?.directorUrl} aria-disabled={!lan?.directorUrl}>
                 <span className="ld-dir" aria-hidden><Clapperboard size={20} strokeWidth={1.5} /></span>

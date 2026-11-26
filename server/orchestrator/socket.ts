@@ -4,10 +4,13 @@ import type { Memory, ModelKey, ProactiveKind, Visibility } from '../../shared/t
 import { ctx, type IO, type Sock } from './ctx';
 import { buildBootstrap } from './bootstrap';
 import {
-  applyMemoryVisibility, emitPresence, enqueue, getPrivacy, patchDemo, resyncFamilyViewers, rotateHiddenPhotos, roomChannel, runWithGen, seesAll,
+  applyMemoryVisibility, emitPresence, enqueue, getPrivacy, noteLastSeen, patchDemo, resyncFamilyViewers, rotateHiddenPhotos, roomChannel, runWithGen, seesAll,
   setDemoClock, userChannel,
 } from './core';
 import { handleAction, handleIncoming } from './messages';
+import { deleteMessage, editMessage, reactMessage, readRoom, roomHistory, searchMessages } from './messenger';
+import { getOrCreatePersonal } from './personal';
+import type { SendAck } from '../../shared/types';
 import { assistArtifact, artifactTask, updateArtifact } from './artifacts';
 import { createRoom, inviteContact } from './rooms';
 import { getOrCreateDm } from './dm';
@@ -55,6 +58,7 @@ function release(sock: Sock): void {
     set.delete(sock.id);
     if (!set.size) {
       ctx.claims.delete(userId);
+      noteLastSeen(userId);
       const u = ctx.db.users.get(userId);
       if (u && !u.isBot) {
         const updated = { ...u, isBot: true };
@@ -136,7 +140,7 @@ export function attachSocketHandlers(io: IO): void {
           for (const r of ctx.db.rooms.all()) if (userId === DIRECTOR_ID || r.memberIds.includes(userId)) void sock.join(roomChannel(r.id));
           if (p.assisted) ctx.assisted.add(sock.id); else ctx.assisted.delete(sock.id);
           claim(sock, userId);
-          ack(await buildBootstrap(userId));
+          ack(await buildBootstrap(userId, { limit: p.limit }));
         } catch (e) {
           warn('hello failed:', e);
           ack({ error: st('err.connect') });
@@ -146,9 +150,49 @@ export function attachSocketHandlers(io: IO): void {
 
     const uid = () => sock.data.userId;
 
-    sock.on('message:send', p => {
+    sock.on('message:send', (p, ack) => {
       const u = uid();
-      if (u && p) safe('message:send', () => handleIncoming(u, p.roomId, { text: p.text, photoUrl: p.photoUrl }), sock);
+      const reply = (r: SendAck) => { if (typeof ack === 'function') ack(r); };
+      if (!u || !p) { reply({ ok: false, error: st('err.connectFirst') }); return; }
+      if (ctx.resetting) { sock.emit('toast', { text: busy() }); reply({ ok: false, error: busy() }); return; }
+      try {
+        const m = runWithGen(ctx.gen, () => handleIncoming(u, p.roomId, { text: p.text, photoUrl: p.photoUrl, clientId: p.clientId, replyToId: p.replyToId }));
+        reply(m ? { ok: true, id: m.id, createdAt: m.createdAt } : { ok: false, error: 'refused' });
+      } catch (e) {
+        warn('message:send failed:', e);
+        sock.emit('toast', { text: st('err.retry') });
+        reply({ ok: false, error: st('err.generic') });
+      }
+    });
+    // ── messenger ──
+    const write = (name: string, fn: (u: string) => SendAck) => (p: unknown, ack?: (r: SendAck) => void) => {
+      const u = uid();
+      const reply = (r: SendAck) => { if (typeof ack === 'function') ack(r); };
+      if (!u || ctx.resetting) { reply({ ok: false, error: busy() }); return; }
+      try { reply(runWithGen(ctx.gen, () => fn(u))); } catch (e) { warn(`${name} failed:`, e); reply({ ok: false, error: st('err.generic') }); }
+      void p;
+    };
+    sock.on('message:edit', (p, ack) => write('message:edit', u => editMessage(u, p))(p, ack));
+    sock.on('message:delete', (p, ack) => write('message:delete', u => deleteMessage(u, p))(p, ack));
+    sock.on('message:react', (p, ack) => write('message:react', u => reactMessage(u, p))(p, ack));
+    sock.on('room:read', p => { const u = uid(); if (u && !ctx.resetting) { try { readRoom(u, p); } catch (e) { warn('room:read failed:', e); } } });
+    sock.on('room:history', (p, ack) => {
+      const u = uid();
+      if (typeof ack !== 'function') return;
+      if (!u) { ack({ error: st('err.connectFirst') }); return; }
+      try { ack(roomHistory(u, p)); } catch (e) { warn('room:history failed:', e); ack({ error: st('err.generic') }); }
+    });
+    sock.on('message:search', (p, ack) => {
+      const u = uid();
+      if (typeof ack !== 'function') return;
+      if (!u) { ack({ error: st('err.connectFirst') }); return; }
+      try { ack(searchMessages(u, p)); } catch (e) { warn('message:search failed:', e); ack({ error: st('err.generic') }); }
+    });
+    sock.on('room:personal', (_p, ack) => {
+      const u = uid();
+      if (typeof ack !== 'function') return;
+      if (!u || u === DIRECTOR_ID || ctx.resetting) { ack({ error: st('personal.unavailable') }); return; }
+      try { ack(runWithGen(ctx.gen, () => getOrCreatePersonal(u))); } catch (e) { warn('room:personal', e); ack({ error: st('personal.unavailable') }); }
     });
     sock.on('action', (p, ack) => {
       const reply = (r: { ok: boolean; error?: string; message?: string }) => { if (typeof ack === 'function') ack(r); };

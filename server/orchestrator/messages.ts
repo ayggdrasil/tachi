@@ -1,8 +1,9 @@
 // Incoming message / action dispatch with per-room serialization and graceful failure.
-import { DIRECTOR_ID, SENIOR_ID } from '../../shared/constants';
-import type { ID, Message, Room } from '../../shared/types';
+import { DIRECTOR_ID, SENIOR_ID, TACHI_ID } from '../../shared/constants';
+import type { ID, Message, ReplyRef, Room } from '../../shared/types';
 import { ctx } from './ctx';
-import { enqueue, getUser, isMember, post, tachiSay } from './core';
+import { enqueue, getUser, isMember, markRead, post, tachiSay } from './core';
+import { handlePersonalInput } from './personal';
 import { handleSeniorAction, handleSeniorInput } from './senior';
 import { handleFamilyAction, handleFamilyInput } from './family';
 import { handleSideMessage } from './scheduling';
@@ -20,27 +21,45 @@ async function fallback(roomId: ID, err: unknown): Promise<void> {
   await tachiSay(roomId, { text: st('msg.hiccup.say') }).catch(() => undefined);
 }
 
-/** A user (real or via demo:say) sends text/photo into a room. */
-export function handleIncoming(userId: ID, roomId: ID, input: { text?: string; photoUrl?: string }): void {
+const CLIENT_ID_RE = /^[A-Za-z0-9_-]{6,40}$/;
+/** Rooms where Tachi is the one being talked to: it "reads" every message the moment it starts on it. */
+const TACHI_PARTNER: Room['type'][] = ['tachi', 'personal', 'side'];
+
+/**
+ * A user (real or via demo:say) sends text/photo into a room. Returns the stored message (the messenger acks it), or
+ * undefined when the input is refused. `clientId` is echoed for optimistic clients; `replyToId` quotes a message in the same room.
+ */
+export function handleIncoming(userId: ID, roomId: ID, input: { text?: string; photoUrl?: string; clientId?: string; replyToId?: string }): Message | undefined {
   const room = ctx.db.rooms.get(roomId);
   const user = getUser(userId);
-  if (!room || !user || userId === DIRECTOR_ID || !isMember(room, userId)) return;
+  if (!room || !user || userId === DIRECTOR_ID || !isMember(room, userId)) return undefined;
   const text = typeof input.text === 'string' ? input.text.trim().slice(0, 2000) : undefined;
   const photoUrl = typeof input.photoUrl === 'string' && input.photoUrl.startsWith('/') ? input.photoUrl : undefined;
-  if (!text && !photoUrl) return;
+  if (!text && !photoUrl) return undefined;
+  const clientId = typeof input.clientId === 'string' && CLIENT_ID_RE.test(input.clientId) ? input.clientId : undefined;
+  let replyTo: ReplyRef | undefined;
+  if (typeof input.replyToId === 'string') {
+    const orig = ctx.db.messages.get(input.replyToId);
+    if (orig && orig.roomId === roomId && !orig.deleted) replyTo = { id: orig.id, senderId: orig.senderId, kind: orig.kind, text: orig.text.slice(0, 140) };
+  }
+  const extra = { ...(clientId ? { clientId } : {}), ...(replyTo ? { replyTo } : {}) };
   const msg = post(roomId, photoUrl
-    ? { senderId: userId, kind: 'photo', text: text || st('msg.photoSent'), payload: { type: 'photo', url: photoUrl } }
-    : { senderId: userId, kind: 'text', text: text! });
+    ? { senderId: userId, kind: 'photo', text: text || st('msg.photoSent'), payload: { type: 'photo', url: photoUrl }, ...extra }
+    : { senderId: userId, kind: 'text', text: text!, ...extra });
+  if (TACHI_PARTNER.includes(room.type) && room.memberIds.includes(TACHI_ID)) markRead(roomId, TACHI_ID, msg.createdAt);
   void enqueue(roomId, async () => {
     try { await route(room, userId, text, photoUrl, msg); } catch (e) { await fallback(roomId, e); }
   });
+  return msg;
 }
 
 async function route(room: Room, userId: ID, text: string | undefined, photoUrl: string | undefined, msg: Message): Promise<void> {
   const fresh = ctx.db.rooms.get(room.id) ?? room;
   if (fresh.type === 'dm') await handleDmMessage(fresh, userId, msg);
   else if (fresh.type === 'tachi') await handleSeniorInput(fresh, userId, text, photoUrl);
-  else if (fresh.type === 'family') await handleFamilyInput(fresh, userId, text, msg);
+  // replying to one of Tachi's messages addresses Tachi (like replying to a bot in a Telegram group)
+  else if (fresh.type === 'family') await handleFamilyInput(fresh, userId, text, msg, msg.replyTo?.senderId === TACHI_ID);
+  else if (fresh.type === 'personal') await handlePersonalInput(fresh, userId, text, photoUrl);
   else await handleSideMessage(fresh, userId, text);
 }
 

@@ -6,7 +6,8 @@ import { getLocale } from './locale';
 import { directorUser, artifactFor, scrubHiddenTitles, getDemo, getPrivacy, healthFor, memoryVisibleToFamily, messageFor, presence, seesAll, tripVisibleToFamily, viewerIsKin } from './core';
 import { warn } from '../util/misc';
 
-export async function buildBootstrap(viewerId: ID): Promise<Bootstrap> {
+export async function buildBootstrap(viewerId: ID, opts: { limit?: unknown } = {}): Promise<Bootstrap> {
+  const perRoom = Math.max(20, Math.min(200, Number(opts.limit) || 200));
   const { db } = ctx;
   const director = viewerId === DIRECTOR_ID;
   const me = director ? directorUser() : db.users.get(viewerId)!;
@@ -17,7 +18,7 @@ export async function buildBootstrap(viewerId: ID): Promise<Bootstrap> {
   const rooms = db.rooms.all().filter(r => director || r.memberIds.includes(viewerId));
   const roomIds = new Set(rooms.map(r => r.id));
   const messages: Bootstrap['messages'] = {};
-  for (const r of rooms) messages[r.id] = db.messages.byRoom(r.id, 200).map(m => messageFor(viewerId, m));
+  for (const r of rooms) messages[r.id] = db.messages.byRoom(r.id, perRoom).map(m => messageFor(viewerId, m));
 
   const memories = db.memories.all().filter(m => all || (kin && memoryVisibleToFamily(m)));
   const artifacts = db.artifacts.all().filter(a => roomIds.has(a.roomId)).map(a => artifactFor(viewerId, a));

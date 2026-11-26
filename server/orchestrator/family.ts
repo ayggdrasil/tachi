@@ -32,12 +32,13 @@ export function buildFamilyContext(asker: User): FamilyContext {
   };
 }
 
-export async function handleFamilyInput(room: Room, userId: string, text: string | undefined, trigger: Message): Promise<void> {
+export async function handleFamilyInput(room: Room, userId: string, text: string | undefined, trigger: Message, addressed = false): Promise<void> {
   if (!text) { reactBots(room.id, trigger); return; }
   const asker = getUser(userId);
   if (!asker) return;
   const ai = await ctx.brain.classifyFamilyIntent(text, asker);
-  const intent = ai.value;
+  // a reply to Tachi's own message is addressed to Tachi even without '타치'
+  const intent = addressed && ai.value.type === 'none' ? { type: 'ask_tachi' as const } : ai.value;
   // agent loop for tool-shaped questions (routes, reminders, memories); kin-only, privacy enforced in the tools.
   // Falls back to the state machine below on any failure.
   if ((intent.type === 'ask_tachi' || (intent.type === 'none' && /타치|엄마|어머|할머니|\btachi\b|\bmom\b|\bgrandma\b/i.test(text))) && kinMayAsk(room, asker)) {
@@ -106,7 +107,7 @@ function stillPublic(prov: { categories: PrivacyCategory[]; memoryIds: string[];
     && prov.tripIds.every(id => tripVisibleToFamily(ctx.db.trips.get(id)));
 }
 
-async function answer(room: Room, asker: User, question: string): Promise<void> {
+export async function answer(room: Room, asker: User, question: string): Promise<void> {
   if (!kinMayAsk(room, asker) && (questionCategory(question) !== undefined || ABOUT_SENIOR_RE.test(question))) {
     await tachiSay(room.id, { text: kinOnlyNotice(), meta: { source: 'rule' } });
     return;
