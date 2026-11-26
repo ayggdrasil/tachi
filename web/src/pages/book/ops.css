@@ -1,0 +1,54 @@
+/* Ops console (/ops) — bko- */
+.bko-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 var(--space-16); }
+.bko-main { padding-top: var(--space-20); padding-bottom: 64px; }
+.bko-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.bko-tabs button { min-height: 36px; padding: 0 12px; border-radius: var(--radius-pill); color: var(--text-2); font-weight: var(--weight-medium); white-space: nowrap; }
+.bko-tabs button[aria-current="page"] { background: var(--inverse-bg); color: var(--inverse-text); }
+@media (max-width: 640px) { .bko .bk-bar-in { flex-wrap: wrap; padding: 6px 0; } .bko-tabs { order: 3; width: 100%; } }
+
+.bko-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: var(--space-8); margin-bottom: var(--space-16); }
+.bko-summary > div { background: var(--bk-card); border: 1px solid var(--bk-line); border-radius: var(--radius-lg); padding: var(--space-12); display: grid; gap: 2px; }
+.bko-summary b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.bko-summary span { font-size: var(--text-caption); color: var(--text-2); }
+.bko-summary .warn b { color: var(--bk-warn); }
+.bko-filter { margin-bottom: var(--space-12); }
+
+.bko-table-wrap { overflow-x: auto; }
+.bko-table { width: 100%; border-collapse: collapse; font-size: var(--text-caption); background: var(--bk-card); }
+.bko-table th { text-align: left; font-weight: var(--weight-semibold); color: var(--text-2); padding: 8px 10px; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+.bko-table td { padding: 10px; border-bottom: 1px solid var(--bk-line); vertical-align: top; }
+.bko-table tbody tr { cursor: pointer; }
+.bko-table tbody tr:hover, .bko-table tbody tr:focus-visible { background: var(--hover); }
+.bko-table .bk-pill { margin: 0 4px 4px 0; }
+.bko-weekly tbody tr { cursor: default; }
+
+.bko-head h1 { font-size: var(--text-heading); margin-top: 2px; }
+.bko-detail > .btn-ghost { margin-bottom: var(--space-8); }
+.bko-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--space-16); margin-top: var(--space-16); align-items: start; }
+@media (max-width: 880px) { .bko-cols { grid-template-columns: 1fr; } }
+.bko-dl { display: grid; gap: 6px; margin: 0; font-size: var(--text-caption); }
+.bko-dl > div { display: grid; grid-template-columns: 4.5em 1fr; gap: 8px; }
+.bko-dl dt { color: var(--text-2); }
+.bko-dl dd { margin: 0; }
+.bko-list { list-style: none; padding: 0; margin: var(--space-8) 0; display: grid; gap: 6px; font-size: var(--text-caption); }
+.bko-list .bk-pill { margin-left: 4px; }
+.bko-chapters { display: flex; flex-wrap: wrap; gap: 4px; margin: var(--space-8) 0; }
+.bko-chapters span { font-size: var(--text-micro); padding: 2px 8px; border-radius: var(--radius-pill); border: 1px dashed var(--border-strong); color: var(--text-3); }
+.bko-chapters span.on { border-style: solid; color: var(--text); }
+.bko-audit { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; font-size: var(--text-small); max-height: 260px; overflow: auto; }
+.bko-adv { margin-top: var(--space-16); font-size: var(--text-caption); }
+.bko-adv summary { cursor: pointer; color: var(--text-2); }
+.bko-danger { border-style: dashed; }
+
+.bko-outbox { list-style: none; padding: 0; margin: var(--space-8) 0 0; display: grid; gap: var(--space-12); }
+.bko-outbox li { display: grid; gap: 6px; padding-bottom: var(--space-12); border-bottom: 1px solid var(--bk-line); }
+.bko-outbox li:last-child { border-bottom: 0; }
+.bko-outbox li.failed { border-left: 2px solid var(--bk-warn); padding-left: 8px; }
+.bko-msg { white-space: pre-wrap; font-size: var(--text-caption); background: var(--bk-paper-2); padding: 10px 12px; border-radius: var(--radius-lg); overflow-wrap: anywhere; }
+
+.bko-funnel { list-style: none; padding: 0; margin: var(--space-8) 0 0; display: grid; gap: 6px; }
+.bko-funnel li { display: grid; grid-template-columns: 7.5em 1fr 3em 3em; gap: 8px; align-items: center; font-size: var(--text-caption); }
+.bko-funnel b { text-align: right; font-variant-numeric: tabular-nums; }
+.bko-bar { display: block; height: 14px; background: var(--bk-paper-2); border-radius: 3px; overflow: hidden; }
+.bko-bar > i { display: block; height: 100%; background: var(--ink); }
+.bko-bar.sm { display: inline-block; width: 80px; height: 8px; margin-right: 6px; vertical-align: middle; }

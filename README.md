@@ -3,6 +3,33 @@
 **어르신의 기억을 지키고, 가족을 다시 잇는 AI 동반자.**
 An AI companion that turns a senior's old photos and stories into a living memory graph — and brings the family back around those memories.
 
+## 타치 추억책: 첫 시장 · Memory Book (the bootstrapping product)
+
+타치의 첫 시장은 **부모님의 칠순·팔순을 앞둔 40~50대 자녀**예요.
+
+- **어떻게 만드나요.** 타치가 6주 동안 부모님께 질문을 하나씩 드리고, 부모님은 말로 대답해요. 형제자매는 질문·사진·편지를 보태요. 가족이 원고를 확정하면 하드커버 책으로 기념일 전에 보내 드려요.
+- **가격.** 14.9만 / 24.9만 / 34.9만 원.
+- **문서.** 왜 이 시장인지, 90일 계획과 지표는 [docs/market/BEACHHEAD.md](docs/market/BEACHHEAD.md)에, 워크플로우 상세 설계(상태 기계, 일정, 인터뷰 엔진, 사실 검증, 알림, 결제, 보안, 운영 런북)는 [docs/market/DESIGN.md](docs/market/DESIGN.md)에 있어요.
+
+Tachi's first market is Korean adult children (40–50s) buying a parent's 70th/80th-birthday life-story book. The family room, senior interview app, print-ready book, payments, scheduler and ops console are all in this repo, and the docs above are in Korean.
+
+```bash
+npm run demo
+```
+
+| 화면 | 주소 |
+|---|---|
+| 랜딩 · 주문 | <http://localhost:4100/book> |
+| 가족 추억책 방 | `/b/<링크>`: 주문하면 받아요 |
+| 부모님 인터뷰 | `/s/<링크>`: 추억책 방에서 보내요 |
+| 운영 콘솔 | `/ops?key=<키>`: 키는 터미널에 나와요. `TACHI_BOOK_OPS_KEY`로 고정할 수 있어요 |
+
+- 계좌이체 정보는 `TACHI_BOOK_BANK="은행|계좌|예금주"`로 설정해요.
+- 카드 결제는 `TOSS_CLIENT_KEY`와 `TOSS_SECRET_KEY`를 넣으면 열려요.
+- 알림은 기본이 수동(운영 콘솔에서 복사해 보내기)이고, `TACHI_BOOK_NOTIFY=webhook`과 `TACHI_BOOK_WEBHOOK_URL`로 자동 발송할 수 있어요.
+- 고객 데이터는 `data/book.db`에 따로 저장돼요. 데모 초기화가 건드리지 않아요.
+- 화면 캡처는 `npm run qa:book`으로 다시 찍을 수 있어요 (예시: [docs/market/shots](docs/market/shots)).
+
 <a id="for-judges"></a>
 ## 심사위원 안내 · For judges
 

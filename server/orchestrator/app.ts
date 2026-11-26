@@ -25,6 +25,8 @@ import { connectApiKey, isLocalRequest, llmStatus } from './llmKeys';
 import { startTicker, stopTicker } from './proactive';
 import { log, warn } from '../util/misc';
 import type { Locale, ModelKey } from '../../shared/types';
+import type { AddressInfo } from 'node:net';
+import { mountBook, type MountOptions } from '../book/routes';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -42,6 +44,8 @@ export interface AppOptions {
   locale?: Locale;
   /** inject a brain (tests); defaults to the real one */
   brain?: Brain;
+  /** Memory Book options (tests: fake LLM, clock, ops key, no ticker) */
+  book?: Partial<Pick<MountOptions, 'llm' | 'now' | 'opsKey' | 'tickMs'>>;
 }
 
 export async function createApp(opts: AppOptions = {}) {
@@ -164,6 +168,12 @@ export async function createApp(opts: AppOptions = {}) {
     });
   });
 
+  // ── Memory Book (타치 추억책): separate database, never touched by the demo reset ──
+  const book = mountBook(app, {
+    dataDir, brain: ctx.brain, ...opts.book,
+    publicUrl: () => (process.env.TACHI_PUBLIC_URL || '').replace(/\/$/, '') || `http://localhost:${(server.address() as AddressInfo | null)?.port ?? port}`,
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const dist = path.join(ROOT, 'dist');
     app.use(express.static(dist, {
@@ -196,11 +206,12 @@ export async function createApp(opts: AppOptions = {}) {
   });
   const close = async (): Promise<void> => {
     stopTicker();
+    book.close();
     ctx.gen++;
     await io.close();
     if (server.listening) await new Promise<void>(r => server.close(() => r()));
     try { ctx.db.close(); } catch { /* already closed */ }
   };
   if (!opts.quiet) log('app ready');
-  return { app, server, io, listen, close, ctx };
+  return { app, server, io, listen, close, ctx, book };
 }

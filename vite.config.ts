@@ -13,6 +13,7 @@ export default defineConfig({
       '/api': target,
       '/uploads': target,
       '/demo-photos': target,
+      '/book-uploads': target,
       '/socket.io': { target, ws: true },
     },
   },
