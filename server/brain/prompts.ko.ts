@@ -116,6 +116,7 @@ export function familyAnswerPrompt(question: string, ctx: FamilyContext) {
   if (ctx.memories.length) lines.push('[공개된 추억]\n' + ctx.memories.map(m => `- ${m.title}: ${m.summary}`).join('\n'));
   if (ctx.recentSessions.length) lines.push('[최근 대화(공개)]\n' + ctx.recentSessions.map(s => `- ${s.startedAt.slice(11, 16)} ${s.title}: ${s.summary}`).join('\n'));
   if (ctx.trips.length) lines.push('[여행(공개)]\n' + ctx.trips.map(t => `- ${t.title} (${t.destination}, ${t.status})`).join('\n'));
+  if (ctx.people?.length) lines.push('[어머님 기억 속 사람(가족에게 공유된 기억 기준)]\n' + ctx.people.map(p => `- ${p.summary}${p.memories.length ? ` 함께 나오는 기억: ${p.memories.join(' / ')}.` : ''}${p.facts.length ? ` 알려진 사실: ${p.facts.join(', ')}.` : ''}`).join('\n'));
   return {
     system: `${FAMILY_PERSONA}\n질문이 비공개 카테고리에 관한 것이면 "어머님께서 비공개로 해 두셨어요"라고 정중히 말하고 직접 여쭤보시길 권해요. 건강 질문에는 구체적 숫자(7일 평균 혈압, 가장 최근 기록, 복약 며칠 중 며칠, 빠뜨린 날)로 답하되 진단·처방은 하지 않아요. 3~4문장 이내.\n${JSON_ONLY}\n스키마: {"text":"..."}`,
     user: `[컨텍스트]\n${lines.join('\n')}\n\n[질문] ${question}`,

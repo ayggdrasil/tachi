@@ -1,7 +1,7 @@
 // Graph store: Kùzu when available (mirrored in memory for resilience), in-memory + JSON fallback otherwise.
 import { join } from 'node:path';
 import type { GraphDelta, GraphEdge, GraphNode, GraphPath, Memory } from '../../shared/types';
-import type { GraphSearchHit, GraphStore, MirrorStatus } from './contract';
+import type { GraphSearchHit, GraphStore, MirrorPage, MirrorStatus } from './contract';
 import type { Backend } from './backend';
 import { ENTITY_PRIORITY, cypherFor, memoryNodeId, memoryToDelta } from './delta';
 import { GbrainMirror, gbrainOptionsFromEnv, type GbrainOptions } from './gbrain';
@@ -238,4 +238,10 @@ class Store implements GraphStore {
   flushMirror(): Promise<void> { return this.gbrain?.flush() ?? Promise.resolve(); }
 
   mirrorStatus(): MirrorStatus | null { return this.gbrain?.status() ?? null; }
+
+  mirrorPrefix(): string | undefined { return this.gbrain?.prefix; }
+
+  mirrorPages(pages: MirrorPage[]): void { if (this.gbrain && pages.length) void this.gbrain.putPages(pages); }
+
+  setMirrorPageSource(fn: (slug: string) => string | undefined): void { this.gbrain?.setPageSource(fn); }
 }

@@ -80,6 +80,14 @@ export function answerFamily(question: string, ctx: FamilyContext): FamilyAnswer
       showHealthCard: false,
     };
   }
+  // a question about someone in her life ('아빠는 어떤 분이었어?'): the memory brain's family view of that person
+  const person = ctx.people?.[0];
+  if (person && (!cat || cat === 'memory')) {
+    const rel = person.relation ? ` (${call}의 ${person.relation})` : '';
+    const mems = person.memories.length ? ` 함께 나오는 기억은 ${person.memories.map(m => `"${m}"`).join(', ')}이에요.` : ` 아직 가족에게 공유된 기억 속에는 나오지 않아요.`;
+    const facts = person.facts.length ? ` 알려진 것: ${person.facts.join(', ')}.` : '';
+    return { text: `${call}의 기억 속 ${person.name}${rel} 이야기예요.${mems}${facts} 더 궁금하시면 ${call}께 그때 이야기를 여쭤봐 주세요.`, showHealthCard: false };
+  }
   const parts: string[] = [];
   let showHealthCard = false;
   const wantsAll = !cat;

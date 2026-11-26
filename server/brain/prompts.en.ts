@@ -121,6 +121,7 @@ export function familyAnswerPrompt(question: string, ctx: FamilyContext) {
   if (ctx.memories.length) lines.push('[Public memories]\n' + ctx.memories.map(m => `- ${m.title}: ${m.summary}`).join('\n'));
   if (ctx.recentSessions.length) lines.push('[Recent chats (public)]\n' + ctx.recentSessions.map(s => `- ${s.startedAt.slice(11, 16)} ${s.title}: ${s.summary}`).join('\n'));
   if (ctx.trips.length) lines.push('[Trips (public)]\n' + ctx.trips.map(t => `- ${t.title} (${t.destination}, ${t.status})`).join('\n'));
+  if (ctx.people?.length) lines.push('[People in her memories (shared with the family)]\n' + ctx.people.map(p => `- ${p.summary}${p.memories.length ? ` Memories with them: ${p.memories.join(' / ')}.` : ''}${p.facts.length ? ` Known: ${p.facts.join(', ')}.` : ''}`).join('\n'));
   return {
     system: `${FAMILY_PERSONA}\nIf the question is about a private category, politely say she has set it to private and suggest asking her directly. For health questions, answer with concrete numbers (7-day average blood pressure, the latest reading, medication days taken out of days, missed days) but never diagnose or prescribe. At most 3-4 sentences.\n${JSON_ONLY}\nSchema: {"text":"..."}`,
     user: `[Context]\n${lines.join('\n')}\n\n[Question] ${question}`,

@@ -2,6 +2,7 @@
 // Tachi shared contract — domain types + socket events.
 // FROZEN: add fields/kinds if needed, never rename or remove.
 // ─────────────────────────────────────────────────────────────────────────────
+import type { BrainPageRow, BrainPageView, BrainStats, DreamReport } from './memoryBrain';
 
 export type ID = string;
 export type ISODate = string; // new Date().toISOString()
@@ -569,6 +570,11 @@ export interface ClientToServerEvents {
   'demo:closePoll': () => void;                                // force-close the open poll
   'demo:say': (p: { userId: ID; roomId: ID; text?: string; photoUrl?: string }) => void; // director speaks as any persona
   'demo:clock': (p: { time: string | null }) => void;
+  /** memory brain (GBrain-style pages of her life): senior & Director see all; family a projection from shared memories; others nothing */
+  'brain:index': (p: Record<string, never>, ack: (r: { rows: BrainPageRow[]; stats: BrainStats } | { error: string }) => void) => void;
+  'brain:page': (p: { slug: string }, ack: (r: BrainPageView | { error: string }) => void) => void;
+  /** senior / Director: run the maintenance pass now (merge, cross-reference, recompile, report page) */
+  'brain:dream': (p: Record<string, never>, ack: (r: DreamReport | { error: string }) => void) => void;
   'demo:invite': (p: { roomId: ID; contactId: ID }) => void;  // director invites a phonebook contact (demo beat for the invite flow)          // set the virtual clock to today HH:MM (null = real time); director only
 }
 
@@ -591,6 +597,8 @@ export interface ServerToClientEvents {
   'model:update': (m: ModelState) => void;
   'demo:update': (d: DemoState) => void;
   'presence:update': (p: Presence) => void;
+  /** memory-brain pages changed (only slugs this viewer may see) */
+  'brain:update': (p: { slugs: string[]; why: string }) => void;
   reset: () => void;                                           // clients re-run hello
   toast: (p: { text: string }) => void;
 }

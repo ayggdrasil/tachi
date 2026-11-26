@@ -12,7 +12,7 @@ import { clearProactiveMemory, getProactiveMemory } from './proactive';
 import { logSeniorSession } from './sessions';
 import {
   RECORD_CLAIM_RE, acceptCurrentTrip, applyObservation, commitMemory, declineCurrentTrip, doShare, getPending,
-  kInterview, logHealth, offerTripForMemory, postRecallCard, resolvePhotoPath, setLastMemory, setPending, skipShare, stripRecordClaims,
+  brainTerms, kInterview, logHealth, offerTripForMemory, postRecallCard, resolvePhotoPath, setLastMemory, setPending, skipShare, stripRecordClaims,
 } from './senior';
 import { nowIso, uid, warn } from '../util/misc';
 import type { InterviewState } from '../brain/contract';
@@ -105,10 +105,16 @@ function historyOf(roomId: ID, exceptId?: ID): ChatTurn[] {
   });
 }
 
+/** What the memory brain already knows that bears on this message (+ at most one gentle open question). */
+function brainContext(message: string, mayAsk: boolean): string[] {
+  try { return ctx.memory?.context(message, { offerThread: mayAsk && message.length >= 2 }).lines ?? []; } catch { return []; }
+}
+
 async function gatherMemories(message: string): Promise<AgentMemory[]> {
   const saved = ctx.db.memories.all().filter(m => m.status === 'saved' && m.ownerId === SENIOR_ID);
   const picked = new Map<ID, Memory>();
-  const kws = keywordsOf(message);
+  // brain-first: '영감' in her message searches the graph as '박영수'
+  const kws = [...new Set([...brainTerms(message), ...keywordsOf(message)])];
   if (kws.length) {
     let hits = await ctx.graph.search(kws, { limit: 3 }).catch(() => []);
     // nothing by name in the graph: let the optional GBrain mirror suggest memories by free text ([] when it is off)
@@ -176,6 +182,7 @@ export async function agentTurn(room: Room, text: string | undefined, photoUrl: 
     memories: await gatherMemories(message),
     allMemoryTitles: ctx.db.memories.all().filter(m => m.status === 'saved').map(m => ({ id: m.id, title: m.title })),
     ...(draft ? { draft } : {}), pending: pending?.type ?? null, health: getHealth(), now: now(),
+    brain: brainContext(message, !draft && !pending && !photoUrl),
   };
   const ai = await withTyping(room.id, () => ctx.brain.seniorAgentTurn(input));
   const turn = ai?.value;

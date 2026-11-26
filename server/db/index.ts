@@ -112,6 +112,11 @@ export function openDb(dataDir: string): Db {
   raw.exec(`CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, room_id TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)`);
   raw.exec(`CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(room_id, created_at)`);
   raw.exec(`CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, data TEXT NOT NULL)`);
+  // memory brain (server/memory): GBrain-style pages, an append-only timeline, typed links
+  raw.exec(`CREATE TABLE IF NOT EXISTS mb_pages(slug TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL)`);
+  raw.exec(`CREATE TABLE IF NOT EXISTS mb_timeline(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, told_at TEXT NOT NULL, data TEXT NOT NULL)`);
+  raw.exec(`CREATE INDEX IF NOT EXISTS idx_mb_timeline_slug ON mb_timeline(slug, id)`);
+  raw.exec(`CREATE TABLE IF NOT EXISTS mb_links(id INTEGER PRIMARY KEY AUTOINCREMENT, from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(from_slug, to_slug, type))`);
   const db: Db = {
     raw,
     users: new Doc<User>(raw, 'users'),
@@ -130,6 +135,7 @@ export function openDb(dataDir: string): Db {
         for (const t of DOC_TABLES) raw.exec(`DELETE FROM ${t}`);
         raw.exec('DELETE FROM messages');
         raw.exec('DELETE FROM kv');
+        raw.exec('DELETE FROM mb_pages'); raw.exec('DELETE FROM mb_timeline'); raw.exec('DELETE FROM mb_links'); raw.exec(`DELETE FROM sqlite_sequence WHERE name IN ('mb_timeline', 'mb_links')`);
       })();
     },
     close() { raw.close(); },

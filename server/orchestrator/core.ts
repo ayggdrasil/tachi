@@ -1,4 +1,5 @@
 // Core helpers: clock, post/emit helpers, viewer-aware emitters.
+import { memorySlug } from '../memory/resolve';
 import {
   DAILY_REPORT_TIME, DIRECTOR_ID, SENIOR_ID, SYSTEM_ID, TACHI_ID, isKinRelation, usersFor,
 } from '../../shared/constants';
@@ -456,6 +457,7 @@ export function applyMemoryVisibility(memoryId: ID, visibility: 'family' | 'priv
   emitMemory(m);
   for (const t of ctx.db.trips.all()) if (t.memoryId === m.id) emitTrip(t); // derived trips follow their source
   resyncFamilyViewers();
+  try { ctx.memory?.notifyAround(memorySlug(m.id), 'visibility'); } catch { /* the family's brain view refreshes on next open */ }
   return m;
 }
 

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Clapperboard, LayoutGrid, MessagesSquare, Smartphone } from 'lucide-react';
+import { BrainCircuit, ChevronRight, Clapperboard, LayoutGrid, MessagesSquare, Smartphone } from 'lucide-react';
 import { usersFor } from '../../../shared/constants';
 import { rememberPersona } from '../lib/store';
 import { Avatar } from '../components/common/Avatar';
@@ -72,6 +72,16 @@ export default function Landing() {
                 <span className="ld-row-main">
                   <span className="ld-name">{t('ld.stage')}</span>
                   <span className="ld-role">{t('ld.stageRole')}</span>
+                </span>
+                <ChevronRight size={18} strokeWidth={1.5} aria-hidden />
+              </button>
+            </li>
+            <li>
+              <button className="ld-row" onClick={() => nav('/brain')}>
+                <span className="ld-dir" aria-hidden><BrainCircuit size={20} strokeWidth={1.5} /></span>
+                <span className="ld-row-main">
+                  <span className="ld-name">{t('ld.brain')}</span>
+                  <span className="ld-role">{t('ld.brainRole')}</span>
                 </span>
                 <ChevronRight size={18} strokeWidth={1.5} aria-hidden />
               </button>

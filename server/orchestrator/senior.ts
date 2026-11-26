@@ -1,4 +1,5 @@
 // Senior (Tachi room) flows: 4.1 interview, 4.2 share, 4.3 recall, 4.4 trip, health log, small talk.
+import { brainHearsSenior } from './memoryBrain';
 import fs from 'node:fs';
 import path from 'node:path';
 import { FAMILY_ROOM_ID, SENIOR_ID, SENIOR_ROOM_ID, TACHI_ID } from '../../shared/constants';
@@ -49,7 +50,10 @@ export const kInterview = (roomId: ID) => `interview:${roomId}`;
 const kPending = (roomId: ID) => `pending:${roomId}`;
 export const getPending = (roomId: ID) => ctx.db.kv.get<Pending>(kPending(roomId));
 export const setPending = (roomId: ID, p: Pending | null) => { if (p) ctx.db.kv.set(kPending(roomId), p); else ctx.db.kv.del(kPending(roomId)); };
-export const setLastMemory = (id: ID) => ctx.db.kv.set('last-memory', id);
+export const setLastMemory = (id: ID) => {
+  ctx.db.kv.set('last-memory', id);
+  try { ctx.memory?.setFocus(id); } catch { /* the brain only uses it to read "그게…" as this memory */ }
+};
 
 export function resolvePhotoPath(url: string): string | undefined {
   try {
@@ -63,6 +67,8 @@ export function resolvePhotoPath(url: string): string | undefined {
 // ── entry point ─────────────────────────────────────────────────────────────
 export async function handleSeniorInput(room: Room, userId: ID, text?: string, photoUrl?: string, msgId?: ID): Promise<void> {
   try {
+    // the memory brain hears her first (people, places, years, corrections), so whatever answers already knows
+    await brainHearsSenior(userId, text, msgId);
     // live model → the LLM agent runs the whole 1:1 conversation; a fallback/failed turn drops through to the offline pipeline below
     if (brainIsLive() && (await tryAgent(room, text, photoUrl, msgId))) return;
     if (photoUrl) await startInterview(room, photoUrl);
@@ -71,6 +77,11 @@ export async function handleSeniorInput(room: Room, userId: ID, text?: string, p
     if (userId === SENIOR_ID) noteSeniorReply(room.id);
   }
 }
+
+/** Real names behind her words, from the memory brain ([] if it is unavailable). */
+export function brainTerms(text: string): string[] { try { return ctx.memory?.recallTerms(text) ?? []; } catch { return []; } }
+/** Every other name she uses for the people in her life ('영감', '그이') — so the intent classifier spots them too. */
+function brainAliases(): string[] { try { return (ctx.memory?.livePages() ?? []).filter(p => p.type === 'person').flatMap(p => p.aliases); } catch { return []; } }
 
 const brainIsLive = (): boolean => { try { return typeof ctx.brain.isLive === 'function' && ctx.brain.isLive(); } catch { return false; } };
 
@@ -147,6 +158,7 @@ export async function commitMemory(room: Room, mem: Memory, ai: { model: string;
   }
   emitMemory(mem);
   emitGraphDelta(delta, mem);
+  try { ctx.memory.ingestMemory(mem); } catch (e) { warn('memory brain ingest failed (memory is saved):', e); }
   logSeniorSession('memory', st('senior.sess.photoStory'), st('senior.sess.photoStorySummary', { title: mem.title }), mem.id);
 
   const payload: MemoryCardPayload = { type: 'memory_card', memoryId: mem.id, memory: mem, graphDelta: delta };
@@ -204,7 +216,8 @@ async function handleSeniorText(room: Room, text: string): Promise<void> {
   // agent loop (reminders / routes); any failure falls through to the state machine below unchanged
   if (!yesNo(text) && await tryToolLoop(room, 'senior', senior(), text)) return;
   const names = await ctx.graph.nodeNames().catch(() => [] as string[]);
-  const ai = await withTyping(room.id, () => ctx.brain.classifySeniorIntent(text, { knownNodeNames: names, pending: pending?.type ?? null }));
+  const aliases = brainAliases();
+  const ai = await withTyping(room.id, () => ctx.brain.classifySeniorIntent(text, { knownNodeNames: [...names, ...aliases], pending: pending?.type ?? null }));
   const intent = ai.value;
   switch (intent.type) {
     case 'yes':
@@ -420,7 +433,9 @@ export async function skipShare(roomId: ID, memoryId: ID, opts: { quiet?: boolea
 // ── 4.3 recall ──────────────────────────────────────────────────────────────
 async function doRecall(room: Room, text: string, keywords: string[]): Promise<void> {
   clearProactiveMemory();
-  const kws = keywords.length ? keywords : text.split(/[\s,.!?]+/).filter(w => w.length > 1);
+  const said = keywords.length ? keywords : text.split(/[\s,.!?]+/).filter(w => w.length > 1);
+  // brain-first: what she calls people ('영감', '그이') becomes the names the graph knows ('박영수')
+  const kws = [...new Set([...brainTerms(text), ...said])];
   const saved = (h: { memoryId: ID }) => ctx.db.memories.get(h.memoryId)?.status === 'saved';
   let hits = (await ctx.graph.search(kws.length ? kws : [text], { limit: 5 })).filter(saved);
   // nothing in the graph by name: ask the optional GBrain mirror (free-text / semantic recall); [] when it is off

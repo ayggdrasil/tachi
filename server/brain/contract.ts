@@ -87,7 +87,11 @@ export interface FamilyContext {
   memories: Pick<Memory, 'id' | 'title' | 'summary' | 'year' | 'place' | 'people' | 'emotions'>[]; // public only
   recentSessions: Pick<SessionLog, 'startedAt' | 'title' | 'summary' | 'category'>[];         // public only
   trips: { title: string; destination: string; status: string }[];                             // if trip public
+  /** memory brain, family projection: people this question is about (only evidence from shared memories and family facts) */
+  people?: FamilyPersonFact[];
 }
+
+export interface FamilyPersonFact { name: string; relation?: string; summary: string; memories: string[]; facts: string[] }
 
 export interface FamilyAnswer {
   text: string;                  // reply in the family room (해요체, refers to the senior as 어머님/할머님 by asker relation)
@@ -173,6 +177,8 @@ export interface SeniorAgentInput {
   pending?: string | null;             // pending confirmation in the room (share_confirm / trip_confirm / itinerary …)
   health?: HealthSummary;              // for health talk
   now: Date;
+  /** memory brain: what Tachi already knows about her life that bears on this message (compiled truth lines, + one gentle open question) */
+  brain?: string[];
 }
 
 /** Things the agent decides to do; the orchestrator executes them (DB writes, cards, flows). */

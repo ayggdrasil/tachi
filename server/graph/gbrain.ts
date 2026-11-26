@@ -7,7 +7,7 @@
 // URLs that get rotated when a memory goes private), and only the Tachi server holds the token. Every read is
 // re-filtered against Tachi's own memories (and visibleMemoryIds) before anything reaches a person.
 import type { GraphDelta, GraphEdge, GraphNode, GraphRelType, Memory } from '../../shared/types';
-import type { MirrorStatus } from './contract';
+import type { MirrorPage, MirrorStatus } from './contract';
 
 export interface GbrainOptions {
   /** Full MCP endpoint, e.g. http://127.0.0.1:3131/mcp */
@@ -128,6 +128,22 @@ export const LINK_TYPE: Record<GraphRelType, string> = {
   FAMILY_OF: 'relates_to',  // Person → Person (relation in context)
 };
 
+/**
+ * Memory-brain link type → a declared GBrain link type. Her husband/wife is a partner; other family and friends relate_to her;
+ * a person attends the memory they appear in; a memory discusses its event; merges supersede / redirect.
+ */
+export function brainLinkType(type: string, context = ''): string {
+  switch (type) {
+    case 'appears_in': return 'attended';
+    case 'family_of': return /^(남편|아내|husband|wife)$/i.test(context.trim()) ? 'partner_of' : 'relates_to';
+    case 'knows': return 'relates_to';
+    case 'about': return 'discusses';
+    case 'supersedes': return 'supersedes';
+    case 'redirects_to': return 'redirects_to';
+    default: return 'mentions';
+  }
+}
+
 const yaml = (v: unknown) => JSON.stringify(v); // JSON scalars/arrays are valid YAML flow values
 
 function frontmatter(fields: [string, unknown][]): string {
@@ -210,10 +226,16 @@ export class GbrainMirror {
   /** Resolves once every write queued so far has been attempted. */
   flush(): Promise<void> { return this.chain; }
 
+  /** server/memory renders richer pages for some slugs (relative to the prefix); they win over the plain ones. */
+  private pageSource?: (slug: string) => string | undefined;
+  setPageSource(fn: (slug: string) => string | undefined): void { this.pageSource = fn; }
+
   upsertMemory(m: Memory, delta: GraphDelta): Promise<void> {
     return this.enqueue('upsert', async () => {
       const slug = this.memorySlug(m.id);
-      await this.client.call('put_page', { slug, content: memoryPage(m), force: true, reason: 'tachi: memory saved' }, WRITE_TIMEOUT_MS);
+      let content = memoryPage(m);
+      try { content = this.pageSource?.(slug.slice(this.prefix.length + 1)) ?? content; } catch { /* plain page */ }
+      await this.client.call('put_page', { slug, content, force: true, reason: 'tachi: memory saved' }, WRITE_TIMEOUT_MS);
       this.ensured.add(slug);
       for (const n of delta.nodes) if (n.label !== 'Memory') await this.ensureEntity(n);
       for (const e of delta.edges) await this.link(e);
@@ -227,6 +249,30 @@ export class GbrainMirror {
       await this.ensureEntity(a);
       await this.ensureEntity(b);
       await this.link({ id: '', type: 'FAMILY_OF', source: a.id, target: b.id, props: { relation } });
+    });
+  }
+
+  /**
+   * Memory-brain pages (compiled truth, the --- line, the timeline) at <prefix>/<slug>, then their typed links.
+   * All pages first, so a link never points at a page that is not there yet. A refused link is skipped, not fatal.
+   */
+  putPages(pages: MirrorPage[]): Promise<void> {
+    return this.enqueue('brain', async () => {
+      const full = (s: string) => `${this.prefix}/${s.split('/').map(slugSegment).join('/')}`;
+      for (const p of pages) {
+        const slug = full(p.slug);
+        await this.client.call('put_page', { slug, content: p.content, force: true, reason: 'tachi: memory brain' }, WRITE_TIMEOUT_MS);
+        this.ensured.add(slug);
+      }
+      let refused: unknown;
+      for (const p of pages) {
+        for (const l of p.links) {
+          try {
+            await this.client.call('add_link', { from: full(p.slug), to: full(l.to), link_type: brainLinkType(l.type, l.context), link_source: 'tachi', context: l.context || l.type }, WRITE_TIMEOUT_MS);
+          } catch (e) { if (e instanceof GbrainError && (e.code === 'timeout' || e.code === 'unreachable' || e.code === 'unauthorized')) throw e; refused = e; }
+        }
+      }
+      if (refused) throw refused; // everything else is written; report the refusal (status → error) without retrying
     });
   }
 

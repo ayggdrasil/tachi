@@ -23,6 +23,9 @@ export interface MirrorStatus {
   lastOkAt?: string;
 }
 
+/** A memory-brain page for the mirror (server/memory renders it; slug and link targets are relative to the prefix). */
+export interface MirrorPage { slug: string; content: string; links: { to: string; type: string; context: string }[] }
+
 export interface GraphStore {
   /** 'kuzu' when the real graph DB is in use, 'memory' for the fallback. */
   readonly engine: 'kuzu' | 'memory';
@@ -52,4 +55,10 @@ export interface GraphStore {
   /** Resolves when every queued mirror write has been attempted. */
   flushMirror(): Promise<void>;
   mirrorStatus(): MirrorStatus | null;
+  /** Folder prefix the mirror writes under ('tachi'), undefined when off. */
+  mirrorPrefix(): string | undefined;
+  /** Write memory-brain pages (GBrain format: compiled truth, ---, timeline) and their typed links. Queued, never throws. */
+  mirrorPages(pages: MirrorPage[]): void;
+  /** Where the brain has a richer page for a slug, the mirror writes that instead of its plain memory page. */
+  setMirrorPageSource(fn: (slug: string) => string | undefined): void;
 }

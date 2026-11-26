@@ -29,6 +29,28 @@ An AI companion that turns a senior's old photos and stories into a living memor
 
 설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요.
 
+## 기억 뇌 · Memory Brain (GBrain 구조)
+
+<http://localhost:4100/brain>에서 열려요. 어머님 삶의 사람·장소·시절·일·기억이 한 장씩 페이지가 돼요. 구조는 [GBrain](https://github.com/garrytan/gbrain)을 따라요.
+
+- **한 페이지, 두 부분**: 위는 근거가 들어올 때마다 **다시 쓰는 요약**이에요(줄마다 근거 번호). 아래는 **추가만 되는 근거 기록**이에요(`- **날짜** | 출처 — 요약 “어머님 말”`).
+- **타치가 기억하는 방식**
+  - 어머님 메시지마다 사람·장소·연도·주장·정정을 찾아요.
+  - 새로 만들기 전에 뇌에서 먼저 찾아요. '영감'·'그이'·'영수 씨'는 모두 박영수예요.
+  - 근거를 쌓고 요약을 다시 써요. 타치는 답하기 전에 이 뇌를 봐요.
+- **바뀐 말**
+  - 지나가는 말("1987년이었나")은 덮어쓰지 않고 부드러운 질문이 돼요.
+  - "아니, 그게 1986년이었어"라고 하시면 기억 자체가 고쳐지고, "앞서 1988년이라고도 하셨어요"가 남아요.
+- **부드러운 질문 하나**: 빈 시기·장소·관계는 6시간에 한 번까지, 같은 질문은 3일 안에 다시 묻지 않아요.
+- **밤마다 정리**: 중복을 합치고, 놓친 연결과 반복 주제를 찾고, 보고서 페이지를 써요.
+- **가족**
+  - 어머님이 공유한 기억만으로 다시 만든 화면을 봐요.
+  - 어머님과 타치의 대화, 비공개 기억, 건강은 들어가지 않아요.
+  - "아빠는 어떤 분이었어?"도 이 화면 기준으로 답해요.
+- **측정**: 메시지 반영 p50 15 ms, 열린 화면 갱신 27 ms.
+
+설계는 [docs/memory/DESIGN.md](docs/memory/DESIGN.md)에 있어요.
+
 ## 타치 추억책: 첫 시장 · Memory Book (the bootstrapping product)
 
 타치의 첫 시장은 **부모님의 칠순·팔순을 앞둔 40~50대 자녀**예요.
@@ -160,6 +182,7 @@ Without keys Tachi runs on the deterministic **demo brain** (the UI marks those 
 - **Write-through.** Every saved memory becomes a page `tachi/memories/<id>`; people, places, eras, events, emotions and topics become pages under `tachi/people/`, `tachi/places/`, …, joined by typed links (`attended` for people in a memory, `mentions` + the Tachi relation as context for the rest, `relates_to` for family). Writes are queued in the background and never slow down or fail a Tachi flow.
 - **Deep recall.** “차가운 바다 기억나?” has no graph node by that name, so Tachi asks GBrain (`query`, memory pages only), maps the hit back to its own memory and shows the usual recall card, marked **GBrain 깊은 회상** with the GBrain query in place of the Cypher. With a live model, the LLM senior agent gets the same fallback when it gathers candidate memories for a turn.
 - **Reset.** Demo reset soft-deletes everything under `tachi/` (restorable for 72 h in GBrain) and the re-seed is mirrored again.
+- **Memory brain pages.** With the [memory brain](docs/memory/DESIGN.md) on, the same slugs hold its richer pages in GBrain's own format (frontmatter, compiled truth, `---`, an append-only timeline), with typed links mapped to declared types (`partner_of` for her husband, `attended`, `discusses`, `supersedes`, `redirects_to`). These pages include her own words from conversation (never health), so keep the brain local and dedicated to Tachi.
 
 GBrain needs [Bun](https://bun.sh) ≥ 1.4.4 and runs as its own process. Use a **dedicated brain** for Tachi (not the one your coding agent uses), and create the token before starting the server (a running PGLite server locks the brain):
 

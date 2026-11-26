@@ -4,7 +4,7 @@ import { st } from '../i18n';
 import type { Message, PrivacyCategory, Room, User } from '../../shared/types';
 import type { FamilyContext } from '../brain/contract';
 import { ctx } from './ctx';
-import { getHealth, getPrivacy, getUser, healthForFamily, markActionDone, memoryVisibleToFamily, now, senior, tachiSay, tripVisibleToFamily, withTyping, privateNotice } from './core';
+import { getHealth, getPrivacy, getUser, healthForFamily, markActionDone, memoryVisibleToFamily, now, senior, tachiSay, tripVisibleToFamily, viewerIsKin, withTyping, privateNotice } from './core';
 import { sessionHiddenFromFamily } from './sessions';
 import { createGathering, handleGatheringChoice } from './artifacts';
 import { reactBots } from './bots';
@@ -12,7 +12,13 @@ import { startScheduling, handlePickSlots, handleScheduleAction } from './schedu
 import { tryToolLoop } from './agentic';
 
 /** Only PUBLIC categories reach the brain. Private ones are merely named. */
-export function buildFamilyContext(asker: User): FamilyContext {
+/** The memory brain's family projection of the people this question is about (kin only; [] on any failure). */
+function brainPeople(asker: User, question: string): Pick<FamilyContext, 'people'> {
+  if (!question || !viewerIsKin(asker.id) || !ctx.memory) return {};
+  try { const people = ctx.memory.peopleFor(question, { askerRelation: asker.relation }); return people.length ? { people } : {}; } catch { return {}; }
+}
+
+export function buildFamilyContext(asker: User, question = ''): FamilyContext {
   const privacy = getPrivacy();
   const priv = (Object.keys(privacy) as PrivacyCategory[]).filter(c => privacy[c] === 'private');
   const h = getHealth();
@@ -29,6 +35,7 @@ export function buildFamilyContext(asker: User): FamilyContext {
       .slice(-5).map(s => ({ startedAt: s.startedAt, title: s.title, summary: s.summary, category: s.category })),
     trips: ctx.db.trips.all().filter(x => x.status !== 'declined' && tripVisibleToFamily(x))
       .map(x => ({ title: x.suggestion.title, destination: x.suggestion.destination, status: x.status })),
+    ...brainPeople(asker, question),
   };
 }
 
@@ -112,13 +119,13 @@ export async function answer(room: Room, asker: User, question: string): Promise
     await tachiSay(room.id, { text: kinOnlyNotice(), meta: { source: 'rule' } });
     return;
   }
-  let fctx = buildFamilyContext(asker);
+  let fctx = buildFamilyContext(asker, question);
   let ai = await withTyping(room.id, () => ctx.brain.answerFamily(question, fctx));
   let asked = questionCategory(question, ai.value.showHealthCard);
   let prov = answerProvenance(fctx, ai.value.text, asked && fctx.privacy[asked] === 'family' ? asked : undefined, ai.value.showHealthCard, question);
   // privacy may have changed while the provider was thinking: revalidate everything the answer used; rebuild + re-ask once
   if (!stillPublic(prov)) {
-    fctx = buildFamilyContext(asker);
+    fctx = buildFamilyContext(asker, question);
     ai = await withTyping(room.id, () => ctx.brain.answerFamily(question, fctx));
     asked = questionCategory(question, ai.value.showHealthCard);
     prov = answerProvenance(fctx, ai.value.text, asked && fctx.privacy[asked] === 'family' ? asked : undefined, ai.value.showHealthCard, question);

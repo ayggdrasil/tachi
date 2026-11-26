@@ -52,6 +52,14 @@ export function answerFamilyEn(question: string, ctx: FamilyContext, cat: Privac
   if (cat && ctx.privateCategories.includes(cat)) {
     return { text: `${Call} has set ${PRIVATE_NOUN_EN[cat]} to private. If you'd like to know, please ask her directly.`, showHealthCard: false };
   }
+  // a question about someone in her life ("what was Dad like?"): the memory brain's family view of that person
+  const person = ctx.people?.[0];
+  if (person && (!cat || cat === 'memory')) {
+    const rel = person.relation ? ` (${call}'s ${person.relation})` : '';
+    const mems = person.memories.length ? ` They appear in ${person.memories.map(m => `"${m}"`).join(', ')}.` : ' They do not appear in any memory shared with the family yet.';
+    const facts = person.facts.length ? ` What I know: ${person.facts.join(', ')}.` : '';
+    return { text: `Here is ${person.name}${rel} as ${call} remembers them.${mems}${facts} If you'd like to know more, ask ${call} about those days.`, showHealthCard: false };
+  }
   const parts: string[] = [];
   let showHealthCard = false;
   const wantsAll = !cat;

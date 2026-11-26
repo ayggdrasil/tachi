@@ -2,6 +2,7 @@
 import type { Server, Socket } from 'socket.io';
 import type { Brain } from '../brain/contract';
 import type { GraphStore } from '../graph/contract';
+import type { MemoryBrain } from '../memory/index';
 import type { Db } from '../db';
 import type { ClientToServerEvents, ID, ServerToClientEvents } from '../../shared/types';
 
@@ -13,6 +14,8 @@ export interface Ctx {
   io: IO;
   db: Db;
   graph: GraphStore;
+  /** the senior's memory brain (GBrain-style pages: compiled truth + timeline), rebuilt from the record on seed */
+  memory: MemoryBrain;
   brain: Brain;
   dataDir: string;
   rootDir: string;

@@ -194,4 +194,6 @@ export async function seed(locale: Locale = DEFAULT_LOCALE): Promise<void> {
   } catch (e) {
     warn('graph seeding failed:', e);
   }
+  // the memory brain is a pure function of the record: rebuild it from what was just seeded
+  try { ctx.memory?.rebuild(); } catch (e) { warn('memory brain seeding failed:', e); }
 }

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { Memory } from '../../shared/types';
-import { LINK_TYPE, entityPage, memoryPage, parseRpcResponse, slugSegment } from './gbrain';
+import { LINK_TYPE, brainLinkType, entityPage, memoryPage, parseRpcResponse, slugSegment } from './gbrain';
 import { createGraphStore } from './index';
 
 process.env.TACHI_GRAPH_ENGINE = 'memory';
@@ -230,4 +230,35 @@ test('without TACHI_GBRAIN_* the mirror is off', async () => {
   assert.deepEqual(await g.deepRecall('수박'), []);
   await g.flushMirror();
   rmSync(dir, { recursive: true, force: true });
+});
+
+// ── memory brain pages (mirror v2) ──
+test('memory-brain pages: GBrain format, declared link types, brain page wins over the plain memory page', async () => {
+  for (const t of ['appears_in', 'took_place_at', 'in_era', 'about', 'family_of', 'knows', 'mentions', 'supersedes', 'redirects_to']) assert.ok(DECLARED.has(brainLinkType(t)), `${t} → declared`);
+  assert.equal(brainLinkType('family_of', '남편'), 'partner_of');
+  assert.equal(brainLinkType('family_of', '딸'), 'relates_to');
+  assert.equal(brainLinkType('about'), 'discusses');
+
+  const { g, done } = freshStore();
+  await g.init();
+  assert.equal(g.mirrorPrefix(), 'tachi');
+  const brainPage = '---\ntitle: "1984년 봄"\ntype: "note"\ntachi_kind: "memory"\n---\n# 1984년 봄\n\n> 요약\n\n## 언제\n\n- 1984년 봄 [1]\n\n---\n\n- **2026-11-09** | 기억 — 기억 저장: 요약. [1]\n';
+  g.setMirrorPageSource(slug => (slug === 'memories/mem-abc12xyz' ? brainPage : undefined));
+  await g.upsertMemory(mem);
+  await g.flushMirror();
+  assert.equal(pages.get('tachi/memories/mem-abc12xyz')?.content, brainPage, 'the richer brain page is written, not memoryPage()');
+
+  g.mirrorPages([
+    { slug: 'people/박영수', content: '---\ntitle: "박영수"\n---\n# 박영수\n\n---\n\n- **2026-11-26** | 대화 — 고향: 경주. [7]\n', links: [{ to: 'memories/mem-abc12xyz', type: 'appears_in', context: '남편' }, { to: 'self/me', type: 'family_of', context: '남편' }] },
+    { slug: 'self/me', content: '---\ntitle: "김순자"\n---\n# 김순자\n', links: [] },
+    { slug: 'people/남편', content: '# 남편\n\n→ [박영수](tachi/people/박영수)\n', links: [{ to: 'people/박영수', type: 'redirects_to', context: 'merged' }, { to: 'people/nobody', type: 'mentions', context: 'x' }] },
+  ]);
+  await g.flushMirror();
+  assert.match(pages.get('tachi/people/박영수')!.content, /\n---\n\n- \*\*2026-11-26\*\* \| 대화 — 고향: 경주\. \[7\]/);
+  assert.ok(links.some(l => l.from === 'tachi/people/박영수' && l.to === 'tachi/self/me' && l.link_type === 'partner_of'), 'pages first: the link to a page written later in the batch still lands');
+  assert.ok(links.some(l => l.from === 'tachi/people/박영수' && l.to === 'tachi/memories/mem-abc12xyz' && l.link_type === 'attended'));
+  assert.ok(links.some(l => l.from === 'tachi/people/남편' && l.to === 'tachi/people/박영수' && l.link_type === 'redirects_to'));
+  assert.equal(g.mirrorStatus()?.state, 'error', 'a refused link (missing page) is reported, not thrown');
+  assert.ok(!links.some(l => l.to === 'tachi/people/nobody'));
+  done();
 });

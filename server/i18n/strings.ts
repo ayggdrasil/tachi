@@ -61,6 +61,8 @@ const T: Record<string, [string, string]> = {
   'err.seniorKey': [`A key is required to open Mom's screen.`, `어머니 화면을 열려면 키가 필요해요.`],
   'err.connect': [`Couldn't connect. Please try again.`, `연결하지 못했어요. 다시 시도해 주세요.`],
   'err.connectFirst': [`Please connect first.`, `먼저 연결해 주세요.`],
+  'brain.denied': [`Only Mom and her family can open her memory brain.`, `어머님과 가족만 기억 뇌를 볼 수 있어요.`],
+  'brain.notFound': [`That page isn't there (or isn't shared with you).`, `그 페이지가 없거나 공유되지 않았어요.`],
   'room.cannotCreate': [`Can't create a room.`, `방을 만들 수 없어요.`],
   'room.createFailed': [`Couldn't create the room.`, `방을 만들지 못했어요.`],
   'toast.modelUnavailable': [`That model isn't available.`, `사용할 수 없는 모델이에요.`],

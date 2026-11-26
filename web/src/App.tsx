@@ -19,6 +19,8 @@ const BOOK_PATHS = /^\/(book|b|s|ops|m)(\/|$)/;
 // Tachi Messenger (Telegram-grade, multi-window)
 const Messenger = lazy(() => import('./pages/messenger/Messenger'));
 const MultiStage = lazy(() => import('./pages/messenger/MultiStage'));
+// Memory brain explorer (GBrain-style pages of her life)
+const BrainExplorer = lazy(() => import('./pages/brain/BrainExplorer'));
 
 export default function App() {
   const { pathname } = useLocation();
@@ -40,6 +42,7 @@ export default function App() {
           <Route path="/ops" element={<OpsConsole />} />
           <Route path="/m" element={<Messenger />} />
           <Route path="/m/stage" element={<MultiStage />} />
+          <Route path="/brain" element={<BrainExplorer />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

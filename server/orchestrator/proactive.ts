@@ -1,4 +1,5 @@
 // 4.8 Proactive greetings + family report.
+import { maybeDream } from './memoryBrain';
 import { DAILY_REPORT_TIME, FAMILY_ROOM_ID, SENIOR_ROOM_ID } from '../../shared/constants';
 import { st } from '../i18n';
 import { dayL } from './locale';
@@ -139,6 +140,7 @@ function inWindow(t: Date, hhmm: string): boolean {
 export async function tick(): Promise<void> {
   // reminders are promises made to the senior: delivered even while the Director drives the demo
   await deliverDueReminders().catch(e => warn('reminder delivery failed:', e));
+  maybeDream(now()); // the memory brain's nightly maintenance (merge, cross-reference, recompile, report page)
   if (ctx.io?.sockets.adapter.rooms.get('user:director')?.size) return; // the Director drives the demo by hand
   const t = now();
   const today = ymd(t);

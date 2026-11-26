@@ -27,6 +27,7 @@ import { log, warn } from '../util/misc';
 import type { Locale, ModelKey } from '../../shared/types';
 import type { AddressInfo } from 'node:net';
 import { mountBook, type MountOptions } from '../book/routes';
+import { createMemoryBrain } from './memoryBrain';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -64,9 +65,12 @@ export async function createApp(opts: AppOptions = {}) {
     io, db: openDb(dataDir), dataDir, rootDir: ROOT, paceMs: opts.paceMs ?? Number(process.env.TACHI_PACE_MS || 800),
     brain: opts.brain ?? createBrain(), graph: createGraphStore({ dataDir }),
   });
+  ctx.memory = createMemoryBrain();
   ctx.lanUrls = lanUrls(port);
   ctx.resetting = false;
   await ctx.graph.init();
+  // the GBrain mirror writes the brain's richer page (compiled truth + timeline) wherever one exists
+  ctx.graph.setMirrorPageSource(slug => ctx.memory.mirrorPage(slug, ctx.graph.mirrorPrefix())?.content);
   (ctx as unknown as { __guarded?: boolean }).__guarded = false;
   installGuards();
 
@@ -88,6 +92,8 @@ export async function createApp(opts: AppOptions = {}) {
     } catch (e) { warn('graph rebuild failed:', e); }
     // GBrain switched on for an existing database: copy the memories over once (background, never blocks boot)
     if (!rebuilt) void ctx.graph.backfillMirror(saved, senior().name);
+    // an existing database from before the memory brain (or after a crash mid-reset): build it from the record once
+    if (rebuilt || ctx.memory.store.counts().pages === 0) { try { ctx.memory.rebuild(); } catch (e) { warn('memory brain rebuild failed:', e); } }
   }
   const demo = ctx.db.kv.get<import('../../shared/types').DemoState>('demo');
   syncClock(0); // the virtual clock never survives a restart
