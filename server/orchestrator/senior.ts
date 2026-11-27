@@ -21,7 +21,7 @@ import { clearProactiveMemory, getProactiveMemory, noteSeniorReply } from './pro
 import { logSeniorSession } from './sessions';
 import { tryMomAvailability } from './scheduling';
 import { tryToolLoop } from './agentic';
-import { agentTurn } from './seniorAgent';
+import { agentTurn, hasDraft } from './seniorAgent';
 import { isKo } from './locale';
 import { nowIso, uid, warn, ymd } from '../util/misc';
 
@@ -67,8 +67,10 @@ export function resolvePhotoPath(url: string): string | undefined {
 // ── entry point ─────────────────────────────────────────────────────────────
 export async function handleSeniorInput(room: Room, userId: ID, text?: string, photoUrl?: string, msgId?: ID): Promise<void> {
   try {
-    // the memory brain hears her first (people, places, years, corrections), so whatever answers already knows
-    await brainHearsSenior(userId, text, msgId);
+    // the memory brain hears her first (people, places, years, corrections), so whatever answers already knows.
+    // A photo starts a new story; while one is being told, her words are about it, not about a saved memory.
+    if (photoUrl) { try { ctx.memory?.clearFocus(); } catch { /* ignore */ } }
+    await brainHearsSenior(userId, text, msgId, !!photoUrl || storyInProgress(room.id));
     // live model → the LLM agent runs the whole 1:1 conversation; a fallback/failed turn drops through to the offline pipeline below
     if (brainIsLive() && (await tryAgent(room, text, photoUrl, msgId))) return;
     if (photoUrl) await startInterview(room, photoUrl);
@@ -76,6 +78,12 @@ export async function handleSeniorInput(room: Room, userId: ID, text?: string, p
   } finally {
     if (userId === SENIOR_ID) noteSeniorReply(room.id);
   }
+}
+
+/** A new memory is being told right now (offline interview or the agent's draft). */
+function storyInProgress(roomId: ID): boolean {
+  const iv = ctx.db.kv.get<InterviewState>(kInterview(roomId));
+  return (!!iv && !iv.done) || hasDraft(roomId);
 }
 
 /** Real names behind her words, from the memory brain ([] if it is unavailable). */

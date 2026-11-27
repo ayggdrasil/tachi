@@ -254,3 +254,25 @@ test('mixed-case memory ids (uid) resolve: page links, focus, visibility pushes'
   assert.ok(h.changes.some(c => c.why === 'visibility' && c.slugs.includes('people/박영수')));
   h.done();
 });
+
+test('a new story is not a retelling: an unmatched place or a generic event never lands on a saved memory', () => {
+  const h = harness();
+  h.brain.rebuild();
+  h.brain.setFocus('mem-haeundae-1988'); // Tachi just talked about Haeundae
+  // she starts telling a different trip: same generic event (가족여행), another place, another year
+  const r1 = h.say('1984년 봄이었어. 경주 불국사로 가족여행 갔을 때야');
+  assert.ok(!r1.touched.includes('memories/mem-haeundae-1988'), 'a place no memory has means a different story');
+  const r2 = h.say('그해 가족여행 때 민준이가 자꾸 도망갔지');
+  assert.ok(!r2.touched.includes('memories/mem-haeundae-1988'), 'an event alone with no matching year is not that memory');
+  // while a new story is being told (interview / draft), nothing is matched or corrected on saved memories
+  h.brain.setFocus('mem-haeundae-1988');
+  const r3 = h.brain.ingestMessage({ text: '아니 그게 1985년이었어', msgId: 'ns1', userId: 'mom', newStory: true });
+  assert.equal(r3.patch, undefined);
+  assert.ok(!r3.touched.includes('memories/mem-haeundae-1988'));
+  const page = h.md('memories/mem-haeundae-1988');
+  assert.ok(!/1984|1985|도망/.test(page), 'the saved Haeundae memory is untouched');
+  // a real retelling still works: the place she names
+  const r4 = h.say('해운대 바닷물이 참 차가웠지');
+  assert.ok(r4.touched.includes('memories/mem-haeundae-1988'));
+  h.done();
+});

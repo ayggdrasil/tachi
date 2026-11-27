@@ -24,6 +24,15 @@ export interface KnownPerson { name: string; relation?: string; aliases: string[
 const HEALTH_RE = /혈압|약\s*(?:먹|드|챙)|복용|병원|아프|수면|잠을|두통|어지러|맥박|blood pressure|\bpills?\b|medicat|hospital|\bsleep\b|dizzy|\bpain\b/i;
 const SMALL_RE = /^(?:응|네|예|아니|그래|좋아|고마워|고맙|안녕|잘\s*자|알겠|ok|okay|yes|no|thanks?|thank you|hi|hello|bye)[\s.!?~요]*$/i;
 const PAST_KO = /(었|았|였|했|겠)(어|지|다|네|죠|어요|지요|습니다|더라|는데|고)|던\s|던$|그때|옛날|시절|적에|때는|때\s|무렵|이었|였지/;
+/** Past tense in Korean: the listed endings, or any syllable ending in ㅆ before an ending (갔지, 차가웠지, 일하셨어) — except 있다. */
+function pastKo(t: string): boolean {
+  if (PAST_KO.test(t)) return true;
+  for (let i = 0; i < t.length - 1; i++) {
+    const c = t.charCodeAt(i) - 0xac00;
+    if (c >= 0 && c < 11172 && c % 28 === 20 && t[i] !== '있' && /[어지다네죠고던는]/.test(t[i + 1])) return true;
+  }
+  return false;
+}
 const PAST_EN = /\b(was|were|had|went|used to|back then|when i was|years ago|in (?:19|20)\d\d)\b|\b\w+ed\b/i;
 const CORRECTION_KO = /^(?:아니|아냐|아니야|아니지|그게\s*아니라|사실은|다시\s*생각해\s*보니|잘못\s*말했|틀렸)/;
 const CORRECTION_EN = /^(?:no[,.]|actually|wait|i was wrong|sorry,? it was)/i;
@@ -154,7 +163,7 @@ export function detectSignals(text: string, opts: { locale: Locale; known: Known
   const claims = claimsOf(t, mentions, opts.locale);
   const corrects = (ko ? CORRECTION_KO : CORRECTION_EN).test(t);
   if (corrects && when?.year) return { kind: 'correction', mentions, when, claims, quote: t, correction: { key: 'year', value: String(when.year) } };
-  const past = (ko ? PAST_KO : PAST_EN).test(t);
+  const past = ko ? pastKo(t) : PAST_EN.test(t);
   const substance = !!when || !!place || !!ev || mentions.some(m => m.type === 'person');
   if (claims.length) return { kind: 'fact', mentions, when, claims, quote: t };
   if (past && substance && t.length >= 10) return { kind: 'episode', mentions, when, claims, quote: t };

@@ -24,6 +24,9 @@ const SAVE_AFTER_TURNS = 3;
 const DRAFT_TTL_MS = 6 * 3600 * 1000;
 interface StoredDraft { draft: MemoryDraft; at: string }
 
+/** The agent is collecting a new memory in this room. */
+export function hasDraft(roomId: ID): boolean { return !!loadDraft(roomId); }
+
 function loadDraft(roomId: ID): MemoryDraft | undefined {
   const s = ctx.db.kv.get<StoredDraft>(kDraft(roomId));
   if (!s) return undefined;

@@ -237,7 +237,7 @@ export class MemoryBrain {
    * One message from her. Deterministic and fast (runs before Tachi replies, so the reply already knows).
    * Returns a patch when she corrected the memory in focus or answered Tachi's question about it; the caller applies it.
    */
-  ingestMessage(i: { text: string; msgId: string; userId: ID; at?: string; replay?: boolean }): IngestResult {
+  ingestMessage(i: { text: string; msgId: string; userId: ID; at?: string; replay?: boolean; /** she is telling a NEW story (interview / draft open): nothing here is about a saved memory */ newStory?: boolean }): IngestResult {
     const none: IngestResult = { signal: 'none', touched: [] };
     if (i.userId !== this.host.senior().id || !i.text?.trim()) return none;
     const L = this.L;
@@ -253,7 +253,7 @@ export class MemoryBrain {
     let resolved: string | undefined;
 
     // 1) her correction, or her answer to the question Tachi asked → the page in focus
-    const focus = this.focus && this.nowMs() - this.focus.at < FOCUS_MS ? this.focus : undefined;
+    const focus = !i.newStory && this.focus && this.nowMs() - this.focus.at < FOCUS_MS ? this.focus : undefined;
     const target = focus ? this.canonical(focus.slug) : undefined;
     const asked = focus?.threadId ? target?.threads.find(t => t.id === focus.threadId) : undefined;
     if (target?.type === 'memory' && target.memoryId) {
@@ -314,7 +314,7 @@ export class MemoryBrain {
     }
 
     // 3) is she retelling a saved memory? (the one place/event page points at, or the one in focus)
-    const mem = this.matchMemory(hits, sig, focus?.slug);
+    const mem = i.newStory ? undefined : this.matchMemory(hits, sig, focus?.slug);
 
     // 4) evidence
     const chat = { toldAt: at, source: src, quote, when: sig.when };
@@ -347,22 +347,38 @@ export class MemoryBrain {
     return { signal: sig.kind, touched: [...touched], patch, resolved };
   }
 
+  /**
+   * Is she retelling a saved memory? A place she names decides it (and a place no memory has means a different story);
+   * a shared event alone ('가족여행') counts only with the same year; with neither, the memory in focus.
+   */
   private matchMemory(hits: { m: EntityMention; slug: string }[], sig: Signal, focusSlug?: string): BrainPage | undefined {
-    const anchors = hits.filter(h => h.m.type === 'place' || h.m.type === 'event').map(h => h.slug);
     const links = this.store.allLinks();
-    const cands = [...new Set(links.filter(l => (l.type === 'took_place_at' || l.type === 'about') && anchors.includes(this.canonical(l.to)?.slug ?? l.to)).map(l => l.from))]
+    const memoriesAt = (type: BrainLinkType, anchors: string[]) => [...new Set(links
+      .filter(l => l.type === type && anchors.includes(this.canonical(l.to)?.slug ?? l.to)).map(l => l.from))]
       .map(s => this.canonical(s)).filter((p): p is BrainPage => !!p && p.type === 'memory');
-    if (cands.length === 1) return cands[0];
-    if (cands.length > 1 && sig.when?.year) {
-      const same = cands.filter(p => p.memoryId && this.host.memory(p.memoryId)?.year === sig.when!.year);
-      if (same.length === 1) return same[0];
+    const yearOf = (p: BrainPage) => (p.memoryId ? this.host.memory(p.memoryId)?.year : undefined);
+    const year = sig.when?.year;
+    const places = hits.filter(h => h.m.type === 'place').map(h => h.slug);
+    const events = hits.filter(h => h.m.type === 'event').map(h => h.slug);
+    if (places.length) {
+      const c = memoriesAt('took_place_at', places);
+      if (c.length === 1) return c[0]; // same place, maybe another year: recorded and asked about (contradiction)
+      const same = year ? c.filter(p => yearOf(p) === year) : [];
+      return same.length === 1 ? same[0] : undefined;
     }
-    if (!anchors.length && sig.kind === 'episode' && focusSlug) {
+    if (events.length) {
+      const same = year ? memoriesAt('about', events).filter(p => yearOf(p) === year) : [];
+      return same.length === 1 ? same[0] : undefined;
+    }
+    if (sig.kind === 'episode' && focusSlug) {
       const f = this.canonical(focusSlug);
       if (f?.type === 'memory') return f;
     }
     return undefined;
   }
+
+  /** A new story is starting (a photo, a new interview): "그게…" no longer points at the last memory. */
+  clearFocus(): void { this.focus = undefined; }
 
   /** The agent just brought this memory up (recall, photo talk): her next "그게…" is about it. */
   setFocus(memoryId: string): void { const p = this.canonical(memorySlug(memoryId)); if (p) this.focus = { slug: p.slug, at: this.nowMs() }; }

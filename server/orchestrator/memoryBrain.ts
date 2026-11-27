@@ -51,10 +51,10 @@ function mirror(slugs: string[]): void {
  * Every message she sends in her Tachi room goes through the brain BEFORE Tachi answers (deterministic, a few ms),
  * so the reply already knows. A correction ("아니, 그게 1986년이었어") or an answer to Tachi's question updates the memory.
  */
-export async function brainHearsSenior(userId: ID, text: string | undefined, msgId: ID | undefined): Promise<void> {
+export async function brainHearsSenior(userId: ID, text: string | undefined, msgId: ID | undefined, newStory = false): Promise<void> {
   if (userId !== SENIOR_ID || !text?.trim() || !ctx.memory) return;
   try {
-    const r = ctx.memory.ingestMessage({ text, msgId: msgId ?? uid('msg'), userId });
+    const r = ctx.memory.ingestMessage({ text, msgId: msgId ?? uid('msg'), userId, newStory });
     if (r.patch) await applyMemoryPatch(r.patch);
   } catch (e) { warn('memory brain ingest failed (conversation unaffected):', e); }
 }
