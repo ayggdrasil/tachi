@@ -4,11 +4,14 @@ import type { ModelOption } from '../../shared/types';
 import type { ChatTurn } from './contract';
 import { LLMStopError, anthropicComplete, anthropicToolTurn } from './providers/anthropic';
 import { openaiComplete, openaiToolTurn } from './providers/openai';
+import { geminiComplete, geminiToolTurn } from './providers/gemini';
 import type { LLMImage, LLMRequest, LLMToolRequest, LLMToolResponse } from './providers/types';
 
-export const llmTimeoutMs = (): number => {
+/** Per-call deadline. TACHI_LLM_TIMEOUT_MS wins; otherwise 7 s, and 15 s for Gemini (a two-sentence Korean reply takes ~6 s). */
+export const llmTimeoutMs = (provider?: string): number => {
   const n = Number(process.env.TACHI_LLM_TIMEOUT_MS);
-  return Number.isFinite(n) && n > 0 ? n : 7_000;
+  if (Number.isFinite(n) && n > 0) return n;
+  return provider === 'gemini' ? 15_000 : 7_000;
 };
 export const LLM_TIMEOUT_MS = 7_000;
 
@@ -42,12 +45,13 @@ export interface CompleteInput { system: string; turns: ChatTurn[]; images?: LLM
 
 export async function complete(option: ModelOption, input: CompleteInput): Promise<string> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), input.timeoutMs ?? llmTimeoutMs());
+  const timer = setTimeout(() => ctrl.abort(), input.timeoutMs ?? llmTimeoutMs(option.provider));
   try {
     const { timeoutMs: _t, ...req } = input as CompleteInput & LLMRequest;
     let out: string;
     if (option.provider === 'anthropic') out = await anthropicComplete(option.modelId, req, ctrl.signal);
     else if (option.provider === 'openai') out = await openaiComplete(option.modelId, req, ctrl.signal);
+    else if (option.provider === 'gemini') out = await geminiComplete(option.modelId, req, ctrl.signal);
     else throw new Error('no provider');
     breakers.delete(option.provider);
     return out;
@@ -64,13 +68,14 @@ export async function complete(option: ModelOption, input: CompleteInput): Promi
  */
 export async function completeToolTurn(option: ModelOption, req: LLMToolRequest, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<LLMToolResponse> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? llmTimeoutMs());
+  const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? llmTimeoutMs(option.provider));
   const onOuter = () => ctrl.abort();
   if (opts.signal) { if (opts.signal.aborted) ctrl.abort(); else opts.signal.addEventListener('abort', onOuter, { once: true }); }
   try {
     let out: LLMToolResponse;
     if (option.provider === 'anthropic') out = await anthropicToolTurn(option.modelId, req, ctrl.signal);
     else if (option.provider === 'openai') out = await openaiToolTurn(option.modelId, req, ctrl.signal);
+    else if (option.provider === 'gemini') out = await geminiToolTurn(option.modelId, req, ctrl.signal);
     else throw new Error('no provider');
     breakers.delete(option.provider);
     return out;
@@ -79,7 +84,7 @@ export async function completeToolTurn(option: ModelOption, req: LLMToolRequest,
     // Only an outage trips the shared breaker. A refusal is a policy answer, a 400/404/422 means this tool request
     // was rejected (the loop falls back on its own), and the loop's own deadline is not the provider's fault:
     // none of them may switch ordinary chat to the demo brain for a minute.
-    const rejected = e instanceof Error && /^(openai|anthropic) (400|404|422)\b/.test(e.message);
+    const rejected = e instanceof Error && /^(openai|anthropic|gemini) (400|404|422)\b/.test(e.message);
     const loopDeadline = !!opts.signal?.aborted;
     if (!(e instanceof LLMStopError && e.reason === 'refusal') && !rejected && !loopDeadline) recordFailure(option.provider, e);
     else if (rejected) console.warn(`[brain] ${option.provider} tool request rejected: ${(e as Error).message.slice(0, 160)}`);

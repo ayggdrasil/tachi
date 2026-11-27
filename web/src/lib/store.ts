@@ -371,7 +371,7 @@ export const tachi = {
   setMemoryVisibility(memoryId: ID, visibility: Visibility) { getSocket().emit('memory:visibility', { memoryId, visibility }); },
   setModel(key: ModelKey) { getSocket().emit('model:set', { key }); },
   /** The server tests the key against the provider first (up to two models × 6 s), hence the long wait. */
-  setApiKey(provider: 'anthropic' | 'openai', key: string, remember = false): Promise<ApiKeyResult> {
+  setApiKey(provider: 'gemini' | 'anthropic' | 'openai', key: string, remember = false): Promise<ApiKeyResult> {
     return new Promise(resolve => {
       const timer = setTimeout(() => resolve({ ok: false, error: 'timeout' }), 20_000);
       getSocket().emit('model:apikey', { provider, key, remember }, r => { clearTimeout(timer); resolve(r); });

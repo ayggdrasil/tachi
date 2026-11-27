@@ -655,13 +655,14 @@ function Phone({ scale, label, name, src, k, caption }: { scale: number; label: 
 /** Operator BYO key: tested by the server first; process memory only unless "save" (then the server's .env, survives restarts). */
 function ApiKeyForm() {
   const t = useT();
-  const [provider, setProvider] = useState<'openai' | 'anthropic'>('openai');
+  const [provider, setProvider] = useState<'gemini' | 'openai' | 'anthropic'>('gemini');
+  const providerName = (p: typeof provider) => (p === 'gemini' ? 'Gemini' : p === 'openai' ? 'OpenAI' : 'Anthropic');
   const [key, setKey] = useState('');
   const [save, setSave] = useState(false);
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState('');
   const submit = async (value: string) => {
-    setPending(true); setNote(value ? t('key.checking', { provider: provider === 'openai' ? 'OpenAI' : 'Anthropic' }) : '');
+    setPending(true); setNote(value ? t('key.checking', { provider: providerName(provider) }) : '');
     const r = await tachi.setApiKey(provider, value, save);
     setPending(false);
     if (!r.ok) { setNote(keyErrorText(t, r, provider)); return; }
@@ -672,9 +673,9 @@ function ApiKeyForm() {
     <form className="dc-key" onSubmit={e => { e.preventDefault(); if (key.trim()) void submit(key.trim()); }}>
       <h3 className="dc-key-h caption">{t('dir.key.title')}</h3>
       <div className="dc-key-prov" role="group" aria-label={t('dir.key.title')}>
-        {(['openai', 'anthropic'] as const).map(p => (
+        {(['gemini', 'openai', 'anthropic'] as const).map(p => (
           <button key={p} type="button" className="chip" aria-pressed={provider === p} onClick={() => setProvider(p)}>
-            {p === 'openai' ? 'OpenAI' : 'Anthropic'}
+            {providerName(p)}
           </button>
         ))}
       </div>

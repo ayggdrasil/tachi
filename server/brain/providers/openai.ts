@@ -41,12 +41,12 @@ export const toOpenAITools = (tools: LLMToolSpec[]) =>
   tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.inputSchema } }));
 
 /** Provider-neutral conversation → Chat Completions `messages` (assistant `tool_calls`, one `role:"tool"` message per result). */
-export function toOpenAIMessages(system: string, messages: AgentMessage[]): Record<string, unknown>[] {
+export function toOpenAIMessages(system: string, messages: AgentMessage[], provider: 'openai' | 'gemini' = 'openai'): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [{ role: 'system', content: system }];
   for (const m of messages) {
     if (m.role === 'user') out.push({ role: 'user', content: m.text });
     else if (m.role === 'tool') for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.callId, content: r.isError ? `ERROR: ${r.content}` : r.content });
-    else if (m.raw?.provider === 'openai' && m.raw.content && typeof m.raw.content === 'object') out.push(m.raw.content as Record<string, unknown>);
+    else if (m.raw?.provider === provider && m.raw.content && typeof m.raw.content === 'object') out.push(m.raw.content as Record<string, unknown>);
     else {
       out.push({
         role: 'assistant', content: m.text ?? null,
@@ -59,14 +59,17 @@ export function toOpenAIMessages(system: string, messages: AgentMessage[]): Reco
 }
 
 interface OpenAIToolCallWire { id?: string; type?: string; function?: { name?: string; arguments?: string } }
-export interface OpenAIChoice { finish_reason?: string; message?: { role?: string; content?: string | null; refusal?: string | null; tool_calls?: OpenAIToolCallWire[] } }
+export interface OpenAIChoice { finish_reason?: string; message?: { role?: string; content?: string | null; refusal?: string | null; tool_calls?: OpenAIToolCallWire[]; extra_content?: unknown } }
 
-/** Chat Completions response → provider-neutral tool turn. Unparseable arguments surface as `parseError` (sent back as a tool error). */
-export function fromOpenAIResponse(data: { choices?: OpenAIChoice[] }): LLMToolResponse {
+/**
+ * Chat Completions response → provider-neutral tool turn. Unparseable arguments surface as `parseError` (sent back as a tool error).
+ * The assistant message is kept verbatim for the next turn (Gemini's thought signatures ride along in `extra_content`).
+ */
+export function fromOpenAIResponse(data: { choices?: OpenAIChoice[] }, provider: 'openai' | 'gemini' = 'openai'): LLMToolResponse {
   const choice = data.choices?.[0];
   const msg = choice?.message;
-  if (!msg) throw new Error('openai: no choices');
-  if (msg.refusal) throw new LLMStopError('refusal', `openai: refusal (${String(msg.refusal).slice(0, 80)})`);
+  if (!msg) throw new Error(`${provider}: no choices`);
+  if (msg.refusal) throw new LLMStopError('refusal', `${provider}: refusal (${String(msg.refusal).slice(0, 80)})`);
   const toolCalls: LLMToolCall[] = (msg.tool_calls ?? []).filter(c => c.function?.name && c.id).map(c => {
     const args = c.function!.arguments ?? '{}';
     try { return { id: c.id!, name: c.function!.name!, input: args.trim() ? JSON.parse(args) : {} }; }
@@ -74,12 +77,16 @@ export function fromOpenAIResponse(data: { choices?: OpenAIChoice[] }): LLMToolR
   });
   const text = (msg.content ?? '').trim();
   if (!toolCalls.length && !text) {
-    if (choice?.finish_reason === 'length') throw new LLMStopError('max_tokens', 'openai: length reached with no text');
-    throw new Error('openai: empty response');
+    if (choice?.finish_reason === 'length') throw new LLMStopError('max_tokens', `${provider}: length reached with no text`);
+    throw new Error(`${provider}: empty response`);
   }
   const stop = toolCalls.length ? 'tool_use' : choice?.finish_reason === 'length' ? 'max_tokens' : 'end';
-  const raw = { role: 'assistant', content: msg.content ?? null, ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) };
-  return { text, toolCalls, stop, raw: { provider: 'openai', content: raw } };
+  const raw = {
+    role: 'assistant', content: msg.content ?? null,
+    ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}),
+    ...(msg.extra_content ? { extra_content: msg.extra_content } : {}),
+  };
+  return { text, toolCalls, stop, raw: { provider, content: raw } };
 }
 
 export async function openaiToolTurn(modelId: string, req: LLMToolRequest, signal: AbortSignal): Promise<LLMToolResponse> {

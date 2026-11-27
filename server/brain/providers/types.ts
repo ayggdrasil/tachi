@@ -18,7 +18,7 @@ export interface LLMToolResult { callId: string; name: string; content: string; 
 /** Provider-neutral conversation for a tool-using loop. `raw` keeps the provider's own assistant content for verbatim echo. */
 export type AgentMessage =
   | { role: 'user'; text: string }
-  | { role: 'assistant'; text?: string; toolCalls: LLMToolCall[]; raw?: { provider: 'anthropic' | 'openai'; content: unknown } }
+  | { role: 'assistant'; text?: string; toolCalls: LLMToolCall[]; raw?: { provider: 'anthropic' | 'openai' | 'gemini'; content: unknown } }
   | { role: 'tool'; results: LLMToolResult[] };
 export interface LLMToolRequest {
   system: string;
@@ -31,5 +31,5 @@ export interface LLMToolResponse {
   toolCalls: LLMToolCall[];
   stop: 'tool_use' | 'end' | 'max_tokens';
   /** provider-native assistant content, to be echoed back unchanged on the next turn */
-  raw?: { provider: 'anthropic' | 'openai'; content: unknown };
+  raw?: { provider: 'anthropic' | 'openai' | 'gemini'; content: unknown };
 }

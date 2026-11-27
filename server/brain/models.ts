@@ -5,6 +5,7 @@ import { getLocale } from './locale';
 function providerAvailable(provider: string): boolean {
   if (provider === 'anthropic') return !!process.env.ANTHROPIC_API_KEY;
   if (provider === 'openai') return !!process.env.OPENAI_API_KEY;
+  if (provider === 'gemini') return !!process.env.GEMINI_API_KEY;
   return true;
 }
 
@@ -24,7 +25,7 @@ export class ModelRegistry {
     const env = process.env.TACHI_DEFAULT_MODEL as ModelKey | undefined;
     const envOpt = env && opts.find(o => o.key === env && o.available);
     this.activeKey = envOpt ? envOpt.key
-      : (['claude-sonnet', 'gpt-terra', 'demo'] as ModelKey[]).find(k => opts.find(o => o.key === k)?.available) ?? 'demo';
+      : (['gemini-flash', 'claude-sonnet', 'gpt-terra', 'demo'] as ModelKey[]).find(k => opts.find(o => o.key === k)?.available) ?? 'demo';
   }
   recordHealth(key: ModelKey, healthy: boolean, latencyMs: number): void { this.health.set(key, { healthy, latencyMs }); }
   private options(): ModelOption[] {

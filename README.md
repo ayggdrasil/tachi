@@ -83,7 +83,7 @@ npm run demo
 
 ### 한국어: 내 API 키로 실제 LLM 써 보기 (3분)
 
-준비물: [Node.js](https://nodejs.org) 20.12 이상. Anthropic 또는 OpenAI API 키가 있으면 실제 LLM으로, 없으면 오프라인 데모로 동작합니다.
+준비물: [Node.js](https://nodejs.org) 20.12 이상. Gemini(기본), Anthropic, OpenAI 중 하나의 API 키가 있으면 실제 LLM으로, 없으면 오프라인 데모로 동작합니다.
 
 ```bash
 git clone https://github.com/ayggdrasil/tachi.git && cd tachi
@@ -98,7 +98,7 @@ npm run demo
 ```
 
 1. 브라우저에서 <http://localhost:4100> 을 엽니다.
-2. 맨 위 **AI 모델** 카드에서 **Anthropic (Claude)** 또는 **OpenAI (ChatGPT)** 를 고르고, API 키를 붙여넣고 **연결**을 누릅니다. `sk-ant-`로 시작하는 키를 붙여넣으면 Anthropic이 자동으로 선택돼요.
+2. 맨 위 **AI 모델** 카드에서 **Google Gemini**, **Anthropic (Claude)**, **OpenAI (ChatGPT)** 중 하나를 고릅니다. API 키를 붙여넣고 **연결**을 누르세요. 키가 `AIza`로 시작하면 Gemini가, `sk-ant-`로 시작하면 Anthropic이 자동으로 선택돼요.
 3. 타치가 아주 짧은 시험 요청을 한 번 보냅니다. 성공하면 카드에 **✓ 모델 이름 · 응답 시간**이 뜨고, 그 뒤 모든 대화는 실제 LLM이 답해요. 키가 틀렸거나, 크레딧이 없거나, 계정이 모델을 쓸 수 없으면 그 자리에서 이유를 알려주고 원래 상태를 그대로 둬요.
 4. 써 보기: **어머니 김순자**로 들어가 말을 걸거나 옛 사진을 올려 보세요. 가족 쪽 화면은 **딸 김지은**, 90초 데모 시나리오는 **디렉터**에서 볼 수 있어요.
 
@@ -110,12 +110,12 @@ npm run demo
 
 ### English: use a real LLM with your own API key (3 minutes)
 
-Needs [Node.js](https://nodejs.org) 20.12 or newer. With an Anthropic or OpenAI API key Tachi runs on a real LLM; without one it runs the offline demo.
+Needs [Node.js](https://nodejs.org) 20.12 or newer. With a Gemini (default), Anthropic or OpenAI API key Tachi runs on a real LLM; without one it runs the offline demo.
 
 Run the same three commands as above (`git clone …`, `npm install`, `npm run demo`), then:
 
 1. Open <http://localhost:4100>. The first card is **AI model**.
-2. Pick **Anthropic (Claude)** or **OpenAI (ChatGPT)**, paste your API key, press **Connect**. Pasting a key that starts with `sk-ant-` picks Anthropic automatically.
+2. Pick **Google Gemini**, **Anthropic (Claude)** or **OpenAI (ChatGPT)**, paste your API key, press **Connect**. A key starting with `AIza` picks Gemini automatically, and `sk-ant-` picks Anthropic.
 3. Tachi sends one tiny test request. On success the card shows **✓ model · latency**, and every chat after that is answered by the real model. A wrong key, an account without credit or a model the account can't use is reported right there, and the app stays on what was working.
 4. Try it: sign in as **Mom** (the senior app) and chat or share an old photo. The family side is the **daughter**; the 90-second scripted demo runs in **Director**.
 
@@ -156,22 +156,33 @@ Development with hot reload: `npm run dev` → <http://localhost:5173>.
 
 ### Real LLMs (optional)
 
-Easiest: paste a key in the **AI model** card on <http://localhost:4100> (see [For judges](#for-judges)). Or create `.env` in the project root yourself:
+**Gemini is the default model.** With `GEMINI_API_KEY` set, Tachi runs on **Gemini Flash** (Gemini Pro is one click away in the Director console). Easiest: paste a key in the **AI model** card on <http://localhost:4100> (see [For judges](#for-judges)). Or copy `.env.example` to `.env` (gitignored) and fill it in:
 
 ```bash
-ANTHROPIC_API_KEY=sk-ant-...
-OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=AIza...                   # https://aistudio.google.com/apikey
+ANTHROPIC_API_KEY=sk-ant-...             # optional
+OPENAI_API_KEY=sk-...                    # optional
 # optional overrides
-TACHI_DEFAULT_MODEL=claude-sonnet        # claude-sonnet | claude-haiku | gpt-terra | gpt-luna | demo
+TACHI_DEFAULT_MODEL=gemini-flash         # gemini-flash | gemini-pro | claude-sonnet | claude-haiku | gpt-terra | gpt-luna | demo
+TACHI_MODEL_GEMINI_FLASH=gemini-flash-latest
+TACHI_MODEL_GEMINI_PRO=gemini-pro-latest
 TACHI_MODEL_CLAUDE_SONNET=claude-sonnet-5-5
 TACHI_MODEL_CLAUDE_HAIKU=claude-haiku-5-5
 TACHI_MODEL_GPT_TERRA=gpt-6.1-terra
 TACHI_MODEL_GPT_LUNA=gpt-6-luna
 ```
 
+Gemini goes through Google's OpenAI-compatible endpoint (`generativelanguage.googleapis.com/v1beta/openai`, `Authorization: Bearer <key>`):
+
+- **Thinking.** Flash runs with `reasoning_effort: "none"`. Pro, which only runs with thinking, uses `"low"`.
+- **Tool calls.** Tool-calling turns echo Gemini's thought signatures back unchanged.
+- **Timing.** A two-sentence Korean reply takes about 5 s, so the per-call deadline is 15 s for Gemini. Measured over the whole Director script: p50 5.6 s, p90 8.5 s, and no reply fell back to the demo brain.
+
 Claude requests use `output_config.effort: "low"` for short, fast replies (Sonnet 5.5 also opts into server-side refusal fallback); OpenAI requests use `reasoning_effort: "low"`.
 
-**No `.env` access (e.g. the hosted demo)?** Open the Director console → **Model → API key**, choose OpenAI or Anthropic, paste a key and press **Connect**. The key is tested first; a rejected key never replaces a working one. By default it is kept in server memory only (never logged or sent to other clients) and disappears on restart. Tick **Save on this server (.env)** to keep it across restarts. **Remove** forgets it (memory and `.env`) and switches back to the demo brain.
+**Behind an HTTPS proxy?** Node's built-in `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1`. `npm start`, `npm run demo` and `npm run dev` set it. If you start `server/index.ts` some other way, set it yourself; the server warns at boot when it is missing.
+
+**No `.env` access (e.g. the hosted demo)?** Open the Director console → **Model → API key**, choose Gemini, OpenAI or Anthropic, paste a key and press **Connect**. The key is tested first; a rejected key never replaces a working one. By default it is kept in server memory only (never logged or sent to other clients) and disappears on restart. Tick **Save on this server (.env)** to keep it across restarts. **Remove** forgets it (memory and `.env`) and switches back to the demo brain.
 
 Without keys Tachi runs on the deterministic **demo brain** (the UI marks those replies as “Basic reply” (기본 응답)). If a live call fails or times out mid-demo, that single reply falls back automatically.
 
@@ -285,7 +296,7 @@ web (Vite + React 19)                     server (Node + tsx)
 ```
 
 - `shared/types.ts` — single contract for domain types and socket events.
-- `server/brain/` — Anthropic Messages API & OpenAI Chat Completions via `fetch`, runtime model switching, Korean prompts, offline heuristics with identical return types.
+- `server/brain/` — Gemini (OpenAI-compatible endpoint), Anthropic Messages API & OpenAI Chat Completions via `fetch`, runtime model switching, Korean prompts, offline heuristics with identical return types.
 - `server/graph/` — Kùzu schema `Memory, Person, Place, Era, Event, Emotion, Topic` with `APPEARS_IN, TAKEN_AT, IN_ERA, ABOUT, EVOKES, MENTIONS, FAMILY_OF`; in-memory fallback if the native module can't load.
 - `server/graph/gbrain.ts` — optional GBrain mirror: MCP client for `gbrain serve --http`, Memory → pages + typed links, background write queue, deep recall (see [GBrain memory mirror](#gbrain-memory-mirror-optional)).
 - Privacy is enforced where context is assembled (family Q&A, reports, bootstrap, socket fan-out).

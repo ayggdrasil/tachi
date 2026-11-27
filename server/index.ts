@@ -26,5 +26,10 @@ ${urls.map(u => `   ${st('boot.lan')}  ${u}`).join('\n') || `   ${st('boot.noNet
    Memory Book  http://localhost:${PORT}/book   ·   Ops  http://localhost:${PORT}/ops?key=${book.opsKey}
 `);
 
+// Node's built-in fetch ignores HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 (npm start / dev set it): say so instead of failing quietly
+if ((process.env.HTTPS_PROXY || process.env.https_proxy) && process.env.NODE_USE_ENV_PROXY !== '1') {
+  console.warn('[tachi:warn] HTTPS_PROXY is set but this process was started without NODE_USE_ENV_PROXY=1: LLM requests bypass the proxy. Use `npm start` / `npm run demo`.');
+}
+
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(0));
 process.on('unhandledRejection', e => console.warn('[tachi:warn] unhandledRejection', e));

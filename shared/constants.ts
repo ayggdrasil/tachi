@@ -63,6 +63,9 @@ export const DEFAULT_PRIVACY: PrivacySettings = {
 export interface ModelOptionDef { key: ModelKey; label: string; provider: ProviderKind; defaultModelId: string; env: string }
 
 export const MODEL_DEFS: ModelOptionDef[] = [
+  // Gemini (default when GEMINI_API_KEY is set): the '-latest' aliases follow Google's current stable Flash / Pro
+  { key: 'gemini-flash', label: 'Gemini Flash', provider: 'gemini', defaultModelId: 'gemini-flash-latest', env: 'TACHI_MODEL_GEMINI_FLASH' },
+  { key: 'gemini-pro', label: 'Gemini Pro', provider: 'gemini', defaultModelId: 'gemini-pro-latest', env: 'TACHI_MODEL_GEMINI_PRO' },
   { key: 'claude-sonnet', label: 'Claude Sonnet 5.5', provider: 'anthropic', defaultModelId: 'claude-sonnet-5-5', env: 'TACHI_MODEL_CLAUDE_SONNET' },
   { key: 'claude-haiku', label: 'Claude Haiku 5.5', provider: 'anthropic', defaultModelId: 'claude-haiku-5-5', env: 'TACHI_MODEL_CLAUDE_HAIKU' },
   { key: 'gpt-terra', label: 'ChatGPT Terra', provider: 'openai', defaultModelId: 'gpt-6.1-terra', env: 'TACHI_MODEL_GPT_TERRA' },

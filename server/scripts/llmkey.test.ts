@@ -77,7 +77,7 @@ async function main() {
   check(!process.env.OPENAI_API_KEY && ctx.brain.getModelState().active === 'demo', 'refused requests changed nothing');
 
   // input validation
-  check((await post({ provider: 'gemini', key: GOOD })).j.error === 'provider', 'unknown provider → provider');
+  check((await post({ provider: 'mistral', key: GOOD })).j.error === 'provider', 'unknown provider → provider');
   check((await post({ provider: 'openai', key: 'sk-short' })).j.error === 'format', 'too-short key → format');
 
   // wrong key: rejected, nothing kept

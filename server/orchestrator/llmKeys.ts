@@ -9,9 +9,9 @@ import { resetCircuit } from '../brain/llm';
 import { warn } from '../util/misc';
 import { ctx } from './ctx';
 
-export type KeyProvider = 'anthropic' | 'openai';
-export const ENV_NAME: Record<KeyProvider, string> = { anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
-const PREFER: Record<KeyProvider, ModelKey[]> = { anthropic: ['claude-sonnet', 'claude-haiku'], openai: ['gpt-terra', 'gpt-luna'] };
+export type KeyProvider = 'gemini' | 'anthropic' | 'openai';
+export const ENV_NAME: Record<KeyProvider, string> = { gemini: 'GEMINI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', openai: 'OPENAI_API_KEY' };
+const PREFER: Record<KeyProvider, ModelKey[]> = { gemini: ['gemini-flash', 'gemini-pro'], anthropic: ['claude-sonnet', 'claude-haiku'], openai: ['gpt-terra', 'gpt-luna'] };
 
 export const envFilePath = (): string => path.resolve(process.env.TACHI_ENV_FILE || '.env');
 
@@ -81,7 +81,7 @@ function publish(): void {
 }
 
 async function connect(provider: unknown, rawKey: unknown, remember: boolean): Promise<ApiKeyResult> {
-  if (provider !== 'anthropic' && provider !== 'openai') return { ok: false, error: 'provider' };
+  if (provider !== 'gemini' && provider !== 'anthropic' && provider !== 'openai') return { ok: false, error: 'provider' };
   const key = typeof rawKey === 'string' ? rawKey.trim() : '';
   if (key && (key.length < 20 || key.length > 400 || /\s/.test(key))) return { ok: false, error: 'format' };
   const envName = ENV_NAME[provider];
@@ -93,7 +93,7 @@ async function connect(provider: unknown, rawKey: unknown, remember: boolean): P
     try { writeEnvVar(envName, undefined); } catch (e) { warn('could not update .env:', e instanceof Error ? e.message : e); }
     const s = ctx.brain.getModelState();
     if (!s.options.find(o => o.key === s.active)?.available) {
-      const other = (['claude-sonnet', 'gpt-terra', 'claude-haiku', 'gpt-luna'] as ModelKey[]).find(k => s.options.some(o => o.key === k && o.available));
+      const other = (['gemini-flash', 'claude-sonnet', 'gpt-terra', 'gemini-pro', 'claude-haiku', 'gpt-luna'] as ModelKey[]).find(k => s.options.some(o => o.key === k && o.available));
       ctx.brain.setActiveModel(other ?? 'demo');
     }
     publish();
@@ -140,8 +140,8 @@ export function llmStatus(local: boolean) {
     healthy: a?.healthy, latencyMs: a?.latencyMs,
     canConfigure: local,
     ...(local ? {
-      providers: { anthropic: !!process.env.ANTHROPIC_API_KEY, openai: !!process.env.OPENAI_API_KEY },
-      saved: { anthropic: envFileHas(ENV_NAME.anthropic), openai: envFileHas(ENV_NAME.openai) },
+      providers: { gemini: !!process.env.GEMINI_API_KEY, anthropic: !!process.env.ANTHROPIC_API_KEY, openai: !!process.env.OPENAI_API_KEY },
+      saved: { gemini: envFileHas(ENV_NAME.gemini), anthropic: envFileHas(ENV_NAME.anthropic), openai: envFileHas(ENV_NAME.openai) },
     } : {}),
   };
 }

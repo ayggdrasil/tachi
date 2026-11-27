@@ -17,6 +17,8 @@ function fallbackLoad(file: string): void {
 }
 
 try {
+  // the test suite runs offline whatever keys a developer keeps in .env (npm test sets TACHI_IGNORE_DOTENV=1)
+  if (process.env.TACHI_IGNORE_DOTENV === '1') throw new Error('skip');
   const load = (process as unknown as { loadEnvFile?: (p?: string) => void }).loadEnvFile;
   if (load) load.call(process);
   else if (fs.existsSync('.env')) fallbackLoad('.env');

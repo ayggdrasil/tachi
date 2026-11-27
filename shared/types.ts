@@ -457,8 +457,8 @@ export interface Poll {
 }
 
 // ── Models ──────────────────────────────────────────────────────────────────
-export type ModelKey = 'claude-sonnet' | 'claude-haiku' | 'gpt-terra' | 'gpt-luna' | 'demo';
-export type ProviderKind = 'anthropic' | 'openai' | 'mock';
+export type ModelKey = 'gemini-flash' | 'gemini-pro' | 'claude-sonnet' | 'claude-haiku' | 'gpt-terra' | 'gpt-luna' | 'demo';
+export type ProviderKind = 'gemini' | 'anthropic' | 'openai' | 'mock';
 
 export interface ModelOption {
   key: ModelKey;
@@ -487,8 +487,8 @@ export interface ApiKeyResult {
 export interface LlmStatus {
   active: ModelKey; label: string; live: boolean; healthy?: boolean; latencyMs?: number;
   canConfigure: boolean;
-  providers?: { anthropic: boolean; openai: boolean };
-  saved?: { anthropic: boolean; openai: boolean };
+  providers?: { gemini: boolean; anthropic: boolean; openai: boolean };
+  saved?: { gemini: boolean; anthropic: boolean; openai: boolean };
 }
 
 // ── Demo / presence ────────────────────────────────────────────────────────
@@ -562,7 +562,7 @@ export interface ClientToServerEvents {
   'memory:visibility': (p: { memoryId: ID; visibility: Visibility }) => void;
   'model:set': (p: { key: ModelKey }) => void;
   /** Director only: hand the server an LLM API key at runtime. Tested first; kept in memory, or also in the server's .env with remember. Empty key clears it. */
-  'model:apikey': (p: { provider: 'anthropic' | 'openai'; key: string; remember?: boolean }, ack: (r: ApiKeyResult) => void) => void;
+  'model:apikey': (p: { provider: 'gemini' | 'anthropic' | 'openai'; key: string; remember?: boolean }, ack: (r: ApiKeyResult) => void) => void;
   'demo:proactive': (p: { kind?: ProactiveKind }) => void;
   'demo:report': () => void;
   'demo:reset': () => void;

@@ -3,11 +3,12 @@ import { Check, ExternalLink, KeyRound } from 'lucide-react';
 import type { ApiKeyResult, LlmStatus } from '../../../shared/types';
 import { useT } from '../lib/i18n';
 
-type Provider = 'anthropic' | 'openai';
+type Provider = 'gemini' | 'anthropic' | 'openai';
 type T = ReturnType<typeof useT>;
 
-const PROVIDER_NAME: Record<Provider, string> = { anthropic: 'Anthropic', openai: 'OpenAI' };
+const PROVIDER_NAME: Record<Provider, string> = { gemini: 'Google Gemini', anthropic: 'Anthropic', openai: 'OpenAI' };
 const KEY_URL: Record<Provider, string> = {
+  gemini: 'https://aistudio.google.com/apikey',
   anthropic: 'https://console.anthropic.com/settings/keys',
   openai: 'https://platform.openai.com/api-keys',
 };
@@ -18,19 +19,19 @@ export function keyErrorText(t: T, r: ApiKeyResult, provider: Provider): string 
   return t(`key.err.${code}`, { provider: PROVIDER_NAME[provider], detail: r.detail || code });
 }
 
-/** Guess the provider from a pasted key (Anthropic keys start with sk-ant-). */
+/** Guess the provider from a pasted key (Gemini keys start with AIza, Anthropic with sk-ant-, OpenAI with sk-). */
 export const guessProvider = (key: string): Provider | undefined =>
-  /^sk-ant-/.test(key) ? 'anthropic' : /^sk-/.test(key) ? 'openai' : undefined;
+  /^AIza/.test(key) ? 'gemini' : /^sk-ant-/.test(key) ? 'anthropic' : /^sk-/.test(key) ? 'openai' : undefined;
 
 /**
- * Landing-page card: someone who cloned the repo pastes their own Anthropic or OpenAI key, the server tests it
+ * Landing-page card: someone who cloned the repo pastes their own Gemini, Anthropic or OpenAI key, the server tests it
  * and (by default) saves it to the local .env. Only rendered for a browser on the server's own machine.
  */
 export function LlmSetup() {
   const t = useT();
   const [status, setStatus] = useState<LlmStatus | null>(null);
   const [editing, setEditing] = useState(false);
-  const [provider, setProvider] = useState<Provider>('anthropic');
+  const [provider, setProvider] = useState<Provider>('gemini');
   const [key, setKey] = useState('');
   const [remember, setRemember] = useState(true);
   const [pending, setPending] = useState(false);
@@ -39,8 +40,9 @@ export function LlmSetup() {
   const load = () => fetch('/api/llm').then(r => (r.ok ? r.json() : null)).then((s: LlmStatus | null) => setStatus(s)).catch(() => setStatus(null));
   useEffect(() => { void load(); }, []);
   useEffect(() => { // start on the provider whose key is already set, if any
-    if (status?.providers?.openai && !status.providers.anthropic) setProvider('openai');
-  }, [status?.providers?.openai, status?.providers?.anthropic]);
+    const p = status?.providers;
+    if (p && !p.gemini) { if (p.anthropic) setProvider('anthropic'); else if (p.openai) setProvider('openai'); }
+  }, [status?.providers]);
 
   if (!status?.canConfigure) return null;
 
@@ -82,7 +84,7 @@ export function LlmSetup() {
       {showForm ? (
         <form className="ld-llm-form" onSubmit={e => { e.preventDefault(); if (key.trim() && !pending) void send(key.trim(), provider); }}>
           <div className="ld-llm-prov" role="group" aria-label={t('key.provider')}>
-            {(['anthropic', 'openai'] as const).map(p => (
+            {(['gemini', 'anthropic', 'openai'] as const).map(p => (
               <button key={p} type="button" className="chip" aria-pressed={provider === p} onClick={() => setProvider(p)}>{t(`key.${p}`)}</button>
             ))}
           </div>
