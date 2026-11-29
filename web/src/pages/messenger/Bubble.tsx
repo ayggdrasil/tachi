@@ -1,5 +1,5 @@
 // One message row. Memoized: re-renders only when its message object, receipt or grouping changes.
-import { memo, useRef } from 'react';
+import { memo, useRef, useState } from 'react';
 import { AlertCircle, Check, CheckCheck, Clock3, CornerUpLeft } from 'lucide-react';
 import { TACHI_ID } from '../../../../shared/constants';
 import type { Message, User } from '../../../../shared/types';
@@ -7,6 +7,7 @@ import type { LocalMessage } from '../../lib/store';
 import { Avatar } from '../../components/common/Avatar';
 import { CardRenderer } from '../../components/cards/CardRenderer';
 import { ActionBar } from '../../components/chat/ActionBar';
+import { toneOf } from '../../lib/tone';
 import { hhmm } from './util';
 
 export interface BubbleProps {
@@ -31,8 +32,6 @@ export interface BubbleProps {
   onRetry: (m: Message) => void;
   onDiscard: (m: Message) => void;
   onOpenArtifact?: (id: string) => void;
-  onQuick?: (text: string) => void;
-  quick?: string[];
 }
 
 const CARD_WIDE = new Set(['memory_card', 'recall_card', 'trip_suggestion', 'itinerary', 'share_card', 'artifact', 'schedule_request', 'schedule_result', 'schedule_progress', 'health_card', 'report', 'task_card']);
@@ -52,6 +51,8 @@ function BubbleImpl(p: BubbleProps) {
   const pressTimer = useRef<number | undefined>(undefined);
   const touch = useRef<{ x: number; y: number; dx: number } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
+  // a message that just arrived slides in (Telegram); history that loads with the chat does not
+  const [fresh] = useState(() => Date.now() - Date.parse(m.createdAt) < 4000);
 
   if (m.kind === 'system' || m.senderId === 'system') {
     return <div className="tm-sys" data-mid={m.id}><span>{m.text}</span></div>;
@@ -86,14 +87,20 @@ function BubbleImpl(p: BubbleProps) {
   };
 
   return (
-    <div ref={rowRef} data-mid={m.id}
-      className={`tm-row ${mine ? 'tm-mine' : 'tm-other'}${p.tail ? ' tm-tail' : ''}${p.showName ? ' tm-first' : ''}${p.highlight ? ' tm-flash' : ''}${local._pending ? ' tm-pending' : ''}`}
+    <div ref={rowRef} data-mid={m.id} data-tone={!mine && !isTachi ? toneOf(m.senderId) : undefined}
+      className={`tm-row ${mine ? 'tm-mine' : 'tm-other'}${p.tail ? ' tm-tail' : ''}${p.showName ? ' tm-first' : ''}${p.highlight ? ' tm-flash' : ''}${local._pending ? ' tm-pending' : ''}${fresh ? ' tm-in' : ''}${isTachi ? ' tm-tachirow' : ''}`}
       onContextMenu={onContext} onDoubleClick={() => p.onReact(m, '❤️')} onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
       {p.avatarSlot && !mine && <div className="tm-av">{p.showAvatar && <Avatar user={p.sender} size={34} decorative />}</div>}
       <div className={`tm-bubble${wide ? ' tm-wide' : ''}${m.kind === 'photo' ? ' tm-photo' : ''}${isTachi ? ' tm-from-tachi' : ''}`}>
-        {p.showName && !mine && <div className="tm-name">{isTachi ? p.labels.tachi : p.sender?.shortName ?? m.senderId}{m.meta?.generatedBy === 'bot' && <span className="tm-botmark">AI</span>}</div>}
+        {p.showName && !mine && (
+          <div className="tm-name">
+            {isTachi ? p.labels.tachi : p.sender?.shortName ?? m.senderId}
+            {isTachi ? <span className="tm-aibadge">AI</span> : m.meta?.generatedBy === 'bot' && <span className="tm-botmark">AI</span>}
+          </div>
+        )}
         {m.replyTo && (
-          <button type="button" className="tm-quote" onClick={() => p.onJump(m.replyTo!.id)}>
+          <button type="button" className={`tm-quote${m.replyTo.senderId === TACHI_ID ? ' tm-quote-tachi' : ''}`} data-tone={m.replyTo.senderId === TACHI_ID || m.replyTo.senderId === p.meId ? undefined : toneOf(m.replyTo.senderId)}
+            onClick={() => p.onJump(m.replyTo!.id)}>
             <b>{p.replyName}</b><span>{m.replyTo.text || p.labels.deleted}</span>
           </button>
         )}
@@ -136,16 +143,11 @@ function BubbleImpl(p: BubbleProps) {
         {m.meta?.toolsUsed?.length ? <div className="tm-tools">✓ {m.meta.toolsUsed.join(' · ')}</div> : null}
       </div>
       {!mine && <button type="button" className="tm-replybtn" aria-label={p.labels.reply} onClick={() => p.onReply(m)}><CornerUpLeft size={16} /></button>}
-      {p.quick && p.quick.length > 0 && (
-        <div className="tm-quick">
-          {p.quick.map(q => <button type="button" key={q} className="tm-chip" onClick={() => p.onQuick?.(q)}>{q}</button>)}
-        </div>
-      )}
     </div>
   );
 }
 
 export const Bubble = memo(BubbleImpl, (a, b) =>
   a.m === b.m && a.receipt === b.receipt && a.showName === b.showName && a.showAvatar === b.showAvatar && a.tail === b.tail
-  && a.highlight === b.highlight && a.sender === b.sender && a.replyName === b.replyName && a.quick === b.quick && a.variant === b.variant
+  && a.highlight === b.highlight && a.sender === b.sender && a.replyName === b.replyName && a.variant === b.variant
   && a.labels === b.labels && a.avatarSlot === b.avatarSlot);

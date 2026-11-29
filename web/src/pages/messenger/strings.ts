@@ -18,6 +18,8 @@ const ko = {
   pickPersona: '누구로 들어갈까요?', stage: '멀티 창 데모', largeText: '큰 글씨', artifact: '계획 보기', close: '닫기',
   shortcuts: '단축키: ⌘K 검색 · Alt+↑↓ 대화 이동 · ↑ 마지막 메시지 수정 · Esc 닫기',
   replyNote: '타치의 메시지에 답장하면 타치가 대답해요', youLabel: '나',
+  pinned: '고정된 안내', searchChat: '이 대화에서 찾기', findOf: '{i}/{n}', noHits: '없어요', findPrev: '이전 결과', findNext: '다음 결과',
+  kbHide: '답 버튼 숨기기', kbShow: '답 버튼 보기', kbTitle: '타치가 제안한 답', aiCompanion: 'AI 동반자',
 };
 type Dict = typeof ko;
 const en: Dict = {
@@ -37,6 +39,8 @@ const en: Dict = {
   pickPersona: 'Who are you?', stage: 'Multi-window demo', largeText: 'Large text', artifact: 'Open plan', close: 'Close',
   shortcuts: 'Shortcuts: ⌘K search · Alt+↑↓ next chat · ↑ edit last · Esc close',
   replyNote: 'Reply to one of Tachi\'s messages and Tachi will answer', youLabel: 'You',
+  pinned: 'Pinned', searchChat: 'Search this chat', findOf: '{i} of {n}', noHits: 'No matches', findPrev: 'Previous match', findNext: 'Next match',
+  kbHide: 'Hide reply buttons', kbShow: 'Show reply buttons', kbTitle: 'Answers Tachi suggests', aiCompanion: 'AI companion',
 };
 export type MKey = keyof Dict;
 export function useM(): (k: MKey, vars?: Record<string, string | number>) => string {

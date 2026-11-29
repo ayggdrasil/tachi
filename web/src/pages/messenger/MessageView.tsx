@@ -1,5 +1,6 @@
 // The scrolling message list of one window: windowed rendering, older pages on scroll-up, sticky day pills,
 // unread divider, jump-to-latest with a counter, read receipts while the bottom is in view.
+import { toneOf } from '../../lib/tone';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { SYSTEM_ID, TACHI_ID } from '../../../../shared/constants';
@@ -129,8 +130,13 @@ export function MessageView({ room, variant, onReply, onMenu, onOpenArtifact, ju
   }, [ready, hasMore, list.length, older]);
 
   const lastTop = useRef(0);
+  const scrollIdle = useRef<number | undefined>(undefined);
   const onScroll = () => {
     const el = scrollRef.current; if (!el) return;
+    // the date pill floats only while the list moves (see .tm-scroll[data-scrolling]); set on the node, no re-render
+    el.setAttribute('data-scrolling', '');
+    window.clearTimeout(scrollIdle.current);
+    scrollIdle.current = window.setTimeout(() => el.removeAttribute('data-scrolling'), 900);
     const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
     atBottom.current = dist < 40;
     setShowJump(dist > 300);
@@ -157,11 +163,9 @@ export function MessageView({ room, variant, onReply, onMenu, onOpenArtifact, ju
   const onReact = useCallback((m: Message, e: string) => { if (!(m as LocalMessage)._pending) void tachi.react(room.id, m.id, e); }, [room.id]);
   const onRetry = useCallback((m: Message) => { if (m.clientId) tachi.retryMessage(room.id, m.clientId); }, [room.id]);
   const onDiscard = useCallback((m: Message) => { if (m.clientId) tachi.discardMessage(room.id, m.clientId); }, [room.id]);
-  const onQuick = useCallback((q: string) => { tachi.sendMessage(room.id, q); }, [room.id]);
   const onJump = useCallback((id: string) => { void jumpTo(id); }, [jumpTo]);
 
   const shown = list.slice(Math.min(start, Math.max(0, list.length - 1)));
-  const lastId = list.at(-1)?.id;
   const typer = typing && typing.userId !== meId && typing.until > Date.now() ? typing.userId : null;
 
   return (
@@ -186,17 +190,16 @@ export function MessageView({ room, variant, onReply, onMenu, onOpenArtifact, ju
                   receipt={mine ? receipt(m, readRoom, meId) : undefined}
                   replyName={m.replyTo ? (m.replyTo.senderId === meId ? t('you') : m.replyTo.senderId === TACHI_ID ? t('tachi') : users[m.replyTo.senderId]?.shortName ?? '') : undefined}
                   highlight={flash === m.id}
-                  quick={m.id === lastId && m.senderId === TACHI_ID ? m.quickReplies : undefined}
                   onMenu={onMenu} onReply={onReply} onReact={onReact} onJump={onJump} onRetry={onRetry} onDiscard={onDiscard}
-                  onOpenArtifact={onOpenArtifact} onQuick={onQuick} />
+                  onOpenArtifact={onOpenArtifact} />
               </Fragment>
             );
           })}
           {typer && (
             <div className="tm-row tm-other tm-tail">
               {group && <div className="tm-av" />}
-              <div className="tm-bubble tm-typing" aria-label={typer === TACHI_ID ? t('tachiTyping') : t('typing')}>
-                {group && <div className="tm-name">{typer === TACHI_ID ? t('tachi') : users[typer]?.shortName}</div>}
+              <div className="tm-bubble tm-typing" data-tone={typer === TACHI_ID ? undefined : toneOf(typer)} aria-label={typer === TACHI_ID ? t('tachiTyping') : t('typing')}>
+                {group && <div className="tm-name">{typer === TACHI_ID ? <>{t('tachi')}<span className="tm-aibadge">AI</span></> : users[typer]?.shortName}</div>}
                 <span className="tm-dots"><i /><i /><i /></span>
               </div>
             </div>

@@ -27,7 +27,7 @@ An AI companion that turns a senior's old photos and stories into a living memor
 | 300개짜리 대화 열기 | 7 ms |
 | 캐시로 다시 열기 | 347 ms |
 
-설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요.
+설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요. 화면 디자인 v2(사람별 색, 타치의 답 키보드와 카드 버튼, 대화 안 검색, 추억 낙서 벽지)는 [docs/messenger/UI-V2.md](docs/messenger/UI-V2.md)에 있어요.
 
 ## 기억 뇌 · Memory Brain (GBrain 구조)
 

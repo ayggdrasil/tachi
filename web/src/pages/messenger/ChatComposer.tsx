@@ -1,7 +1,7 @@
 // Composer: Enter sends (Shift+Enter newline, IME-safe), drafts per chat, reply / edit bars, ↑ edits my last message,
 // photo button, dictation (ko-KR / en-US), typing signal. Mic when empty, send when there is text (Telegram).
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import { Mic, Paperclip, Pencil, Reply, Send, Square, X } from 'lucide-react';
+import { Keyboard, Mic, Paperclip, Pencil, Reply, Send, Square, X } from 'lucide-react';
 import type { Message, Room } from '../../../../shared/types';
 import { getState, tachi, type LocalMessage } from '../../lib/store';
 import { useLocale } from '../../lib/i18n';
@@ -11,8 +11,11 @@ import { isTachiChat, loadPref, savePref } from './util';
 export interface ComposerHandle { focus: () => void; reply: (m: Message) => void; edit: (m: Message) => void }
 type SR = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
 
-export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: string; replyName: (m: Message) => string; onSent?: () => void; onToast: (t: string) => void }>(
-  function ChatComposer({ room, persona, replyName, onSent, onToast }, ref) {
+/** Tachi's suggested answers to its latest question (Telegram's bot reply keyboard). */
+export interface ReplyKeyboard { id: string; options: string[] }
+
+export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: string; replyName: (m: Message) => string; onSent?: () => void; onToast: (t: string) => void; keyboard?: ReplyKeyboard }>(
+  function ChatComposer({ room, persona, replyName, onSent, onToast, keyboard }, ref) {
     const t = useM();
     const locale = useLocale();
     const draftKey = `tachi.m.draft.${persona}.${room.id}`;
@@ -25,6 +28,8 @@ export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: st
     const lastTyping = useRef(0);
     const rec = useRef<SR | null>(null);
     const base = useRef('');
+    const [kbHiddenFor, setKbHiddenFor] = useState<string | null>(null);
+    const kbOpen = !!keyboard && keyboard.options.length > 0 && kbHiddenFor !== keyboard.id && !editing;
 
     useImperativeHandle(ref, () => ({
       focus: () => ta.current?.focus(),
@@ -93,6 +98,7 @@ export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: st
       rec.current = r; r.start(); setListening(true);
     };
 
+    const answer = (q: string) => { tachi.sendMessage(room.id, q); onSent?.(); };
     const placeholder = isTachiChat(room) ? t('writeTachi') : t('write');
     const bar = editing ? { icon: <Pencil size={16} />, title: t('editing'), body: editing.text }
       : replyTo ? { icon: <Reply size={16} />, title: t('replyingTo', { name: replyName(replyTo) }), body: replyTo.text } : null;
@@ -105,16 +111,27 @@ export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: st
             <button type="button" className="tm-icon" aria-label={t('cancel')} onClick={() => { setReplyTo(null); if (editing) { setEditing(null); setText(''); } }}><X size={18} /></button>
           </div>
         )}
-        <div className="tm-inputrow">
-          <input ref={file} type="file" accept="image/*" hidden onChange={onFile} />
-          <button type="button" className="tm-icon" aria-label={t('attach')} onClick={() => file.current?.click()} disabled={!!editing}><Paperclip size={21} /></button>
-          <label className="sr-only" htmlFor={`tm-in-${room.id}`}>{placeholder}</label>
-          <textarea id={`tm-in-${room.id}`} ref={ta} className="tm-input" rows={1} value={text} placeholder={placeholder}
-            onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} maxLength={2000} />
+        <div className="tm-compose-line">
+          <div className="tm-inputrow">
+            <input ref={file} type="file" accept="image/*" hidden onChange={onFile} />
+            <button type="button" className="tm-icon" aria-label={t('attach')} onClick={() => file.current?.click()} disabled={!!editing}><Paperclip size={21} /></button>
+            <label className="sr-only" htmlFor={`tm-in-${room.id}`}>{placeholder}</label>
+            <textarea id={`tm-in-${room.id}`} ref={ta} className="tm-input" rows={1} value={text} placeholder={placeholder}
+              onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} maxLength={2000} />
+            {keyboard && keyboard.options.length > 0 && !editing && (
+              <button type="button" className={`tm-icon${kbOpen ? ' tm-on' : ''}`} aria-pressed={kbOpen} aria-label={kbOpen ? t('kbHide') : t('kbShow')} title={kbOpen ? t('kbHide') : t('kbShow')}
+                onClick={() => setKbHiddenFor(kbOpen ? keyboard.id : null)}><Keyboard size={20} /></button>
+            )}
+          </div>
           {text.trim()
-            ? <button type="button" className="tm-send" aria-label={t('send')} onClick={submit}><Send size={19} /></button>
-            : <button type="button" className={`tm-icon${listening ? ' tm-on' : ''}`} aria-pressed={listening} aria-label={listening ? t('micStop') : t('mic')} onClick={toggleMic}>{listening ? <Square size={18} /> : <Mic size={21} />}</button>}
+            ? <button type="button" className="tm-send" aria-label={t('send')} onClick={submit}><Send size={20} /></button>
+            : <button type="button" className={`tm-send tm-mic${listening ? ' tm-listening' : ''}`} aria-pressed={listening} aria-label={listening ? t('micStop') : t('mic')} onClick={toggleMic}>{listening ? <Square size={18} /> : <Mic size={22} />}</button>}
         </div>
+        {kbOpen && (
+          <div className={`tm-kb${keyboard!.options.some(o => o.length > 12) ? ' tm-kb-wide' : ''}`} role="group" aria-label={t('kbTitle')}>
+            {keyboard!.options.map(q => <button type="button" key={q} className="tm-kbbtn" onClick={() => answer(q)}>{q}</button>)}
+          </div>
+        )}
       </div>
     );
   });

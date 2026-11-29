@@ -310,9 +310,9 @@ export const tachi = {
       });
     });
   },
-  search(q: string): Promise<Message[]> {
+  search(q: string, roomId?: ID): Promise<Message[]> {
     return new Promise(resolve => {
-      getSocket().timeout(8000).emit('message:search', { q }, (err: Error | null, r: { hits: Message[] } | { error: string }) => resolve(err || !r || 'error' in r ? [] : r.hits));
+      getSocket().timeout(8000).emit('message:search', { q, ...(roomId ? { roomId } : {}) }, (err: Error | null, r: { hits: Message[] } | { error: string }) => resolve(err || !r || 'error' in r ? [] : r.hits));
     });
   },
   /** Get-or-create my private room with Tachi. */

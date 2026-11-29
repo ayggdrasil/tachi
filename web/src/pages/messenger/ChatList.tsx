@@ -1,13 +1,13 @@
 // Left column: folders, search (chats + server message search), pinned chats, unread badges, typing, my-last ticks.
 import { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Check, CheckCheck, Pin, Search, SquarePen, Users, X } from 'lucide-react';
+import { BadgeCheck, Check, CheckCheck, Pin, Search, SquarePen, Users, X } from 'lucide-react';
 import { TACHI_ID } from '../../../../shared/constants';
 import type { ID, Message, Room, User } from '../../../../shared/types';
 import { tachi, useTachi } from '../../lib/store';
 import { useLocale } from '../../lib/i18n';
 import { Avatar } from '../../components/common/Avatar';
 import { useM } from './strings';
-import { chatAvatar, chatTitle, folderOf, lastMessage, listTime, peerOf, preview, receipt, unreadCount, withImpliedReads, type Folder } from './util';
+import { chatAvatar, chatTitle, folderOf, isTachiChat, lastMessage, listTime, peerOf, preview, receipt, type Folder, unreadCount, withImpliedReads } from './util';
 
 export interface ChatListHandle { focusSearch: () => void }
 export type OpenMode = 'replace' | 'split' | 'popout';
@@ -162,7 +162,7 @@ const ChatRow = memo(function ChatRow(p: RowProps) {
       </span>
       <span className="tm-rowmain">
         <span className="tm-rowtop">
-          <b>{title}</b>
+          <b><span>{title}</span>{isTachiChat(r) && <BadgeCheck size={15} className="tm-verified" aria-hidden />}</b>
           {rc && (rc === 'read' ? <CheckCheck size={15} className="tm-read" aria-hidden /> : rc === 'sent' ? <Check size={15} aria-hidden /> : null)}
           <span className="tm-time">{listTime(last?.createdAt ?? r.lastMessageAt, p.locale, p.yesterday)}</span>
         </span>
