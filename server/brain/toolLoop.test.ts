@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { DEFAULT_PRIVACY, USERS } from '../../shared/constants';
 import { openDb, type Db } from '../db';
 import { createGraphStore } from '../graph/index';
@@ -26,8 +26,9 @@ const NOW = new Date(2026, 10, 9, 14, 10);
 let db: Db; let graph: GraphStore;
 before(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tachi-agent-'));
-  db = openDb(dir); graph = createGraphStore({ dataDir: dir }); await graph.init();
+  db = await openDb(dir); graph = createGraphStore({ dataDir: dir }); await graph.init();
 });
+after(async () => { await db.close(); });
 const tctx = (audience: 'senior' | 'family' = 'senior'): ToolContext => ({
   audience, callerId: audience === 'senior' ? 'mom' : 'jieun', seniorId: 'mom', now: () => NOW, db, graph,
   privacy: () => DEFAULT_PRIVACY, memoryVisibleToFamily: () => false, users: () => USERS,

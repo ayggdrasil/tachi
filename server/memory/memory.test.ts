@@ -1,13 +1,12 @@
 // Memory Brain (GBrain-style pages of one life): signals, resolution, compiled truth, contradictions, answers,
 // privacy projection, the dream cycle and the English locale — against a fake host and a temp SQLite.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { usersFor } from '../../shared/constants';
 import type { Locale, Memory } from '../../shared/types';
-import { openDb } from '../db';
+import { BrainStore } from './store';
+import { WriteQueue } from '../db/queue';
+import type { Sql } from '../db/sql';
 import { MemoryBrain, type BrainHost } from './index';
 import { detectSignals } from './signals';
 import { josa, mt } from './text';
@@ -18,9 +17,9 @@ const KO_MEMS = (): Memory[] => [
   { id: 'mem-graduation-1999', ownerId: 'mom', status: 'saved', title: '1999년 겨울, 지은이 대학 졸업식', story: '1999년 겨울, 신촌에서 지은이의 대학 졸업식이 있었다. 끝나고 수박 화채를 먹었다.', summary: '학사모를 쓴 딸에게 꽃다발을 안겨 준 겨울날.', year: 1999, era: '1990년대', season: '겨울', place: '서울 신촌', placeId: 'seoul-sinchon', people: [{ name: '김지은', relation: '딸' }, { name: '박영수', relation: '남편' }], event: '졸업식', emotions: ['뿌듯함'], tags: ['꽃다발', '수박'], visibility: 'family', createdAt: '2026-11-20T06:20:00Z' },
 ];
 
+const SINK: Sql = { kind: 'pglite', query: async () => [], exec: async () => undefined, transaction: async fn => fn({ query: async () => [] }), lockHousehold: async () => true, close: async () => undefined };
+
 function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
-  const dir = mkdtempSync(join(tmpdir(), 'tachi-brain-'));
-  const db = openDb(dir);
   const users = usersFor(locale);
   let clock = new Date('2026-11-26T05:00:00Z');
   const msgs: { id: string; text: string; createdAt: string }[] = [];
@@ -34,7 +33,8 @@ function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
     seniorMessages: () => msgs,
     onChange: (slugs, why) => changes.push({ slugs, why }),
   };
-  const brain = new MemoryBrain(db.raw, host);
+  // the brain's logic runs on its in-memory working set; persistence is covered by server/db/store.test.ts
+  const brain = new MemoryBrain(new BrainStore(new WriteQueue(SINK), 'test'), host);
   let n = 0;
   const say = (text: string) => {
     clock = new Date(clock.getTime() + 60_000);
@@ -44,7 +44,7 @@ function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
   };
   const tick = (ms: number) => { clock = new Date(clock.getTime() + ms); };
   const md = (slug: string, viewer = 'mom') => brain.view(slug, viewer)?.markdown ?? '';
-  return { brain, mems, say, tick, md, changes, done: () => { db.raw.close(); rmSync(dir, { recursive: true, force: true }); } };
+  return { brain, mems, say, tick, md, changes, done: () => undefined };
 }
 
 test('signal detector: facts, episodes, corrections, names; health and small talk are never evidence', () => {

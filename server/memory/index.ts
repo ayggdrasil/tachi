@@ -7,7 +7,6 @@
 //
 // Privacy: the full brain is for her and the Director. Family get a PROJECTION: pages compiled only from evidence they
 // may see (memories she shared, family facts). Conversation evidence never reaches family. Health never enters at all.
-import type Database from 'better-sqlite3';
 import type {
   BrainLink, BrainLinkType, BrainPage, BrainPageRow, BrainPageType, BrainPageView, BrainStats, DreamReport, EvidenceSource,
   LifeTime, OpenThread, TimelineEntry,
@@ -64,7 +63,7 @@ export class MemoryBrain {
   private focus?: { slug: string; at: number; threadId?: string };
   private lastThreadAt = 0;
 
-  constructor(db: Database.Database, private host: BrainHost) { this.store = new BrainStore(db); }
+  constructor(store: BrainStore, private host: BrainHost) { this.store = store; }
 
   private get L(): Locale { return this.host.locale(); }
   private nowIso(): string { return this.host.now().toISOString(); }

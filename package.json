@@ -14,7 +14,7 @@
     "reset": "tsx server/scripts/reset.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "TACHI_IGNORE_DOTENV=1 npm run test:all",
-    "test:all": "tsx --test server/book/book.test.ts server/brain/brain.en.test.ts server/brain/brain.test.ts server/graph/graph.test.ts server/graph/gbrain.test.ts server/memory/memory.test.ts server/brain/providers/anthropic.test.ts server/brain/providers/gemini.test.ts server/brain/providers/tools.test.ts server/brain/toolLoop.test.ts server/tools/tools.test.ts web/src/i18n/i18n.test.ts && TACHI_LOCALE=ko tsx server/scripts/flows.test.ts && TACHI_LOCALE=ko tsx server/scripts/security.test.ts && TACHI_LOCALE=ko tsx server/scripts/privacy3.test.ts && TACHI_LOCALE=ko tsx server/scripts/round4.test.ts && TACHI_LOCALE=ko tsx server/scripts/p0.test.ts && TACHI_LOCALE=ko tsx server/scripts/tasks.test.ts && TACHI_LOCALE=ko tsx server/scripts/toolloop.test.ts && TACHI_LOCALE=ko tsx server/scripts/smoke.ts && tsx server/scripts/en.test.ts && tsx server/scripts/tasks.en.test.ts && tsx server/scripts/toolloop.en.test.ts && tsx server/scripts/agent.test.ts && tsx server/scripts/llmkey.test.ts && tsx server/scripts/book.test.ts && TACHI_LOCALE=ko tsx server/scripts/messenger.test.ts && TACHI_LOCALE=ko tsx server/scripts/memory.test.ts",
+    "test:all": "tsx --test server/db/store.test.ts server/book/book.test.ts server/brain/brain.en.test.ts server/brain/brain.test.ts server/graph/graph.test.ts server/graph/gbrain.test.ts server/memory/memory.test.ts server/brain/providers/anthropic.test.ts server/brain/providers/gemini.test.ts server/brain/providers/tools.test.ts server/brain/toolLoop.test.ts server/tools/tools.test.ts web/src/i18n/i18n.test.ts && TACHI_LOCALE=ko tsx server/scripts/flows.test.ts && TACHI_LOCALE=ko tsx server/scripts/security.test.ts && TACHI_LOCALE=ko tsx server/scripts/privacy3.test.ts && TACHI_LOCALE=ko tsx server/scripts/round4.test.ts && TACHI_LOCALE=ko tsx server/scripts/p0.test.ts && TACHI_LOCALE=ko tsx server/scripts/tasks.test.ts && TACHI_LOCALE=ko tsx server/scripts/toolloop.test.ts && TACHI_LOCALE=ko tsx server/scripts/smoke.ts && tsx server/scripts/en.test.ts && tsx server/scripts/tasks.en.test.ts && tsx server/scripts/toolloop.en.test.ts && tsx server/scripts/agent.test.ts && tsx server/scripts/llmkey.test.ts && tsx server/scripts/book.test.ts && TACHI_LOCALE=ko tsx server/scripts/messenger.test.ts && TACHI_LOCALE=ko tsx server/scripts/memory.test.ts",
     "gbrain:check": "tsx server/scripts/gbrain-live.ts",
     "qa:capture": "tsx scripts/qa/capture.ts",
     "qa:review": "tsx scripts/qa/gpt-review.ts",
@@ -27,6 +27,7 @@
     "node": ">=20.12"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "better-sqlite3": "^13.0.3",
     "compression": "^1.8.2",
     "d3-force": "^3.0.1",
@@ -34,6 +35,7 @@
     "lucide-react": "^1.70.0",
     "multer": "^2.5.0",
     "nanoid": "^6.0.2",
+    "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -48,6 +50,7 @@
     "@types/express": "^5.0.6",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.6",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

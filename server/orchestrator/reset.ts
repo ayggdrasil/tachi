@@ -1,4 +1,4 @@
-// Demo reset: wipe sqlite + graph, reseed, keep persona claims.
+// Demo reset: wipe the household's records + graph, reseed, keep persona claims.
 import { seed } from '../db/seed';
 import { ctx } from './ctx';
 import { runWithGen, syncClock } from './core';

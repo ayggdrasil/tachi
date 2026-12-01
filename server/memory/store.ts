@@ -1,72 +1,107 @@
-// Memory brain persistence (tables mb_* in tachi.db, created by server/db). The timeline is append-only by API:
-// there is no update or delete for entries (a correction is a NEW entry; the compiler decides what is current).
-import type Database from 'better-sqlite3';
+// Memory brain persistence on Tachi's Postgres store (tables brain_pages / brain_evidence / brain_links).
+// The household's brain is held in memory for synchronous compile and lookup; every change is queued, in order, to
+// Postgres (server/db/queue.ts). The timeline is append-only by API: no update or delete for entries (a correction is
+// a NEW entry; the compiler decides what is current). Ids restart at 1 after a wipe, so a rebuild is identical.
 import type { BrainLink, BrainPage, TimelineEntry } from '../../shared/memoryBrain';
+import type { WriteQueue } from '../db/queue';
+import { int, json, str, ts } from '../db/cols';
+
+export interface BrainRows { pages: BrainPage[]; entries: TimelineEntry[]; links: (BrainLink & { id: number })[] }
+
+const clone = <T>(x: T): T => structuredClone(x);
+
+/** bind values for one brain_evidence row ($1..$12), shared with the legacy import */
+export function evidenceParams(household: string, e: TimelineEntry): unknown[] {
+  return [household, e.id, e.slug, ts(e.toldAt) ?? '1970-01-01T00:00:00.000Z', str(e.source?.kind) ?? 'unknown', str(e.source?.ref) ?? '',
+    str(e.claim?.key), str(e.claim?.value), int(e.when?.year), str(e.memoryId), !!e.corrects, json(e)];
+}
 
 export class BrainStore {
-  private cache = new Map<string, Database.Statement>();
-  constructor(private db: Database.Database) {}
-  private q(sql: string): Database.Statement {
-    let s = this.cache.get(sql);
-    if (!s) { s = this.db.prepare(sql); this.cache.set(sql, s); }
-    return s;
+  private pageMap = new Map<string, BrainPage>();
+  private entries: TimelineEntry[] = [];
+  private bySlug = new Map<string, TimelineEntry[]>();
+  private links: (BrainLink & { id: number })[] = [];
+  private linkKeys = new Set<string>();
+  private nextEntry = 1;
+  private nextLink = 1;
+
+  constructor(private q: WriteQueue, private household: string, rows: BrainRows = { pages: [], entries: [], links: [] }) {
+    for (const p of rows.pages) this.pageMap.set(p.slug, p);
+    for (const e of [...rows.entries].sort((a, b) => a.id - b.id)) this.index(e);
+    for (const l of [...rows.links].sort((a, b) => a.id - b.id)) { this.links.push(l); this.linkKeys.add(`${l.from}|${l.to}|${l.type}`); }
+    this.nextEntry = (this.entries.at(-1)?.id ?? 0) + 1;
+    this.nextLink = (this.links.at(-1)?.id ?? 0) + 1;
+  }
+
+  private index(e: TimelineEntry): void {
+    this.entries.push(e);
+    const list = this.bySlug.get(e.slug);
+    if (list) list.push(e); else this.bySlug.set(e.slug, [e]);
   }
 
   // ── pages ──
-  page(slug: string): BrainPage | undefined {
-    const r = this.q('SELECT data FROM mb_pages WHERE slug = ?').get(slug) as { data: string } | undefined;
-    return r ? (JSON.parse(r.data) as BrainPage) : undefined;
-  }
-  pages(): BrainPage[] {
-    return (this.q('SELECT data FROM mb_pages ORDER BY slug').all() as { data: string }[]).map(r => JSON.parse(r.data) as BrainPage);
-  }
+  page(slug: string): BrainPage | undefined { const p = this.pageMap.get(slug); return p ? clone(p) : undefined; }
+  pages(): BrainPage[] { return [...this.pageMap.values()].sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0)).map(clone); }
   putPage(p: BrainPage): BrainPage {
-    this.q('INSERT INTO mb_pages(slug, type, data) VALUES(?, ?, ?) ON CONFLICT(slug) DO UPDATE SET type = excluded.type, data = excluded.data')
-      .run(p.slug, p.type, JSON.stringify(p));
+    this.pageMap.set(p.slug, clone(p));
+    this.q.push(
+      `insert into brain_pages (household_id, slug, type, title, merged_into, data) values ($1, $2, $3, $4, $5, $6::jsonb)
+       on conflict (household_id, slug) do update set type = excluded.type, title = excluded.title, merged_into = excluded.merged_into, data = excluded.data`,
+      [this.household, p.slug, str(p.type) ?? 'topic', str(p.title) ?? p.slug, str(p.mergedInto), json(p)],
+    );
     return p;
   }
 
   // ── timeline (append-only) ──
   append(e: Omit<TimelineEntry, 'id'>): TimelineEntry {
-    const r = this.q('INSERT INTO mb_timeline(slug, told_at, data) VALUES(?, ?, ?)').run(e.slug, e.toldAt, JSON.stringify(e));
-    return { ...e, id: Number(r.lastInsertRowid) };
+    const entry = { ...clone(e), id: this.nextEntry++ } as TimelineEntry;
+    this.index(entry);
+    this.q.push(
+      `insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)`,
+      evidenceParams(this.household, entry),
+    );
+    return clone(entry);
   }
   timeline(slugs: string | string[]): TimelineEntry[] {
     const list = Array.isArray(slugs) ? slugs : [slugs];
-    if (!list.length) return [];
-    const rows = this.q(`SELECT id, data FROM mb_timeline WHERE slug IN (${list.map(() => '?').join(',')}) ORDER BY id`).all(...list) as { id: number; data: string }[];
-    return rows.map(r => ({ ...(JSON.parse(r.data) as Omit<TimelineEntry, 'id'>), id: r.id }));
+    const out: TimelineEntry[] = [];
+    for (const s of list) for (const e of this.bySlug.get(s) ?? []) out.push(e);
+    return out.sort((a, b) => a.id - b.id).map(clone);
   }
-  allEntries(): TimelineEntry[] {
-    return (this.q('SELECT id, data FROM mb_timeline ORDER BY id').all() as { id: number; data: string }[]).map(r => ({ ...(JSON.parse(r.data) as Omit<TimelineEntry, 'id'>), id: r.id }));
-  }
+  allEntries(): TimelineEntry[] { return this.entries.map(clone); }
   /** idempotency: has this source already produced an entry on this page? */
   hasEvidence(slug: string, sourceRef: string, summary: string): boolean {
-    return this.timeline(slug).some(e => e.source.ref === sourceRef && e.summary === summary);
+    return (this.bySlug.get(slug) ?? []).some(e => e.source.ref === sourceRef && e.summary === summary);
   }
 
   // ── links ──
   link(l: BrainLink): boolean {
-    const r = this.q('INSERT OR IGNORE INTO mb_links(from_slug, to_slug, type, data) VALUES(?, ?, ?, ?)').run(l.from, l.to, l.type, JSON.stringify(l));
-    return r.changes > 0;
+    const key = `${l.from}|${l.to}|${l.type}`;
+    if (this.linkKeys.has(key)) return false;
+    const row = { ...clone(l), id: this.nextLink++ };
+    this.links.push(row);
+    this.linkKeys.add(key);
+    this.q.push(
+      `insert into brain_links (household_id, id, from_slug, to_slug, type, source, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       on conflict (household_id, from_slug, to_slug, type) do nothing`,
+      [this.household, row.id, l.from, l.to, l.type, str(l.source), json(l)],
+    );
+    return true;
   }
-  linksFrom(slug: string): BrainLink[] {
-    return (this.q('SELECT data FROM mb_links WHERE from_slug = ? ORDER BY id').all(slug) as { data: string }[]).map(r => JSON.parse(r.data) as BrainLink);
-  }
-  linksTo(slug: string): BrainLink[] {
-    return (this.q('SELECT data FROM mb_links WHERE to_slug = ? ORDER BY id').all(slug) as { data: string }[]).map(r => JSON.parse(r.data) as BrainLink);
-  }
-  allLinks(): BrainLink[] {
-    return (this.q('SELECT data FROM mb_links ORDER BY id').all() as { data: string }[]).map(r => JSON.parse(r.data) as BrainLink);
-  }
+  private strip = ({ id: _, ...l }: BrainLink & { id: number }): BrainLink => clone(l);
+  linksFrom(slug: string): BrainLink[] { return this.links.filter(l => l.from === slug).map(this.strip); }
+  linksTo(slug: string): BrainLink[] { return this.links.filter(l => l.to === slug).map(this.strip); }
+  allLinks(): BrainLink[] { return this.links.map(this.strip); }
 
-  /** Empty the brain; entry ids restart at 1 so a rebuild from the same record is identical, citations included. */
+  /** Empty the brain (rebuild); ids restart at 1 so a rebuild from the same record is identical, citations included. */
   wipe(): void {
-    this.db.exec(`DELETE FROM mb_pages; DELETE FROM mb_timeline; DELETE FROM mb_links; DELETE FROM sqlite_sequence WHERE name IN ('mb_timeline', 'mb_links');`);
+    this.pageMap.clear(); this.entries = []; this.bySlug.clear(); this.links = []; this.linkKeys.clear();
+    this.nextEntry = 1; this.nextLink = 1;
+    for (const t of ['brain_evidence', 'brain_links', 'brain_pages']) this.q.push(`delete from ${t} where household_id = $1`, [this.household]);
   }
 
   counts(): { pages: number; entries: number; links: number } {
-    const c = (t: string) => (this.q(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n;
-    return { pages: c('mb_pages'), entries: c('mb_timeline'), links: c('mb_links') };
+    return { pages: this.pageMap.size, entries: this.entries.length, links: this.links.length };
   }
 }

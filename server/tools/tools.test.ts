@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { before, test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { DEFAULT_PRIVACY, USERS } from '../../shared/constants';
 import type { Memory, PrivacySettings } from '../../shared/types';
 import { openDb, type Db } from '../db';
@@ -33,13 +33,15 @@ const mem = (id: string, title: string, place: string, visibility: 'family' | 'p
 
 before(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tachi-tools-'));
-  db = openDb(dir);
+  db = await openDb(dir);
   graph = createGraphStore({ dataDir: dir });
   await graph.init();
   for (const m of [mem('m-pub', '1988년 여름, 해운대 가족 피서', '부산 해운대', 'family'), mem('m-priv', '1976년 가을, 명동성당 결혼식', '서울 명동성당', 'private', { event: '결혼식' })]) {
     db.memories.put(m); await graph.upsertMemory(m);
   }
 });
+
+after(async () => { await db.close(); });
 
 function tctx(audience: 'senior' | 'family', callerId = audience === 'senior' ? 'mom' : 'jieun', notices: ToolNotice[] = []): ToolContext {
   return {

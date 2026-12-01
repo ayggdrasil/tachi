@@ -66,7 +66,7 @@ BrainLink { from, to, type, context, source /* 'chat:<msgId>' | memoryId | 'rela
 ```
 
 - **Slug.** GBrain 미러와 같은 규칙(`slugSegment`)을 써서 같은 페이지 자리에 놓여요. 예: `people/박영수`, `places/busan-haeundae`, `memories/mem-haeundae-1988`.
-- **저장소.** `tachi.db` 안의 `mb_pages`, `mb_timeline`, `mb_links` 테이블이에요. 데모 리셋 때 함께 지우고, 리셋 후 다시 만들 때 자동 번호도 1부터 시작해요. 그래서 같은 기록으로 다시 만들면 근거 번호까지 똑같아요.
+- **저장소.** PostgreSQL(로컬은 PGLite)의 `brain_pages`, `brain_evidence`, `brain_links` 표예요(P1 이전에는 `tachi.db`의 `mb_*` 표). 가구 단위로 메모리에 올려 두고 읽고, 쓰기는 순서대로 Postgres에 넣어요. 데모 리셋 때 함께 지우고, 리셋 후 다시 만들 때 자동 번호도 1부터 시작해요. 그래서 같은 기록으로 다시 만들면 근거 번호까지 똑같아요.
 
 페이지 예시 (실제 출력, `GBrain 마크다운` 보기와 미러에 쓰는 형식):
 
@@ -325,7 +325,7 @@ relation: "남편"
 | `server/memory/resolve.ts` | slug, 별칭·관계 해석, 묻는 사람 기준 관계 |
 | `server/memory/compile.ts` | compiled truth, 주장 규칙, 질문 |
 | `server/memory/render.ts` | GBrain 마크다운 |
-| `server/memory/store.ts` | SQLite 저장(타임라인은 추가만) |
+| `server/memory/store.ts` | Postgres 저장(타임라인은 추가만, 쓰기 대기열 경유) |
 | `server/memory/text.ts` | 문구(ko/en), 조사 |
 | `server/memory/index.ts` | MemoryBrain: ingest, rebuild, context, view(투영), dream, 미러 페이지 |
 | `server/orchestrator/memoryBrain.ts` | 앱 연결: 호스트, 푸시, 미러, 정정 반영, 밤 정리 |

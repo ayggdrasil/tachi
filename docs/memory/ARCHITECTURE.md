@@ -2,7 +2,7 @@
 
 > **결론**
 > - 저장소는 **PostgreSQL 하나**(pgvector 포함)로 하고, 지식 구조는 **GBrain 모델**을 그대로 쓴다.
-> - 지금의 Kùzu 그래프, SQLite, GBrain 미러를 걷어낸다.
+> - 지금의 Kùzu 그래프, SQLite, GBrain 미러를 걷어낸다. (**P1 완료**: SQLite → PostgreSQL. 10.1 참고)
 > - 기억의 원본·근거·페이지·연결·임베딩을 한 데이터베이스, 한 트랜잭션 안에서 다룬다.
 > - GBrain 서버는 저장소로 쓰지 않는다. 대신 GBrain 형식 그대로 **내보내기/동기화**한다.
 >
@@ -245,11 +245,63 @@ GBrain 자체가 Postgres + pgvector 위에 마크다운 페이지, 타임라인
 
 | 단계 | 내용 | 끝나면 |
 |---|---|---|
-| **P1 저장소** | Postgres 스키마(로컬은 PGLite)와 `MemoryStore` 포트. `BrainStore`와 원본 표를 옮긴다 | SQLite 제거 |
+| **P1 저장소** ✅ | Postgres 스키마(로컬은 PGLite)와 `MemoryStore` 포트. `BrainStore`와 원본 표를 옮긴다 | SQLite 제거 (완료, 아래 10.1) |
 | **P2 그래프 일원화** | Kùzu를 쓰던 곳(`search`, `subgraph`, `nodeNames`, `upsertMemory`, `linkFamily`, `stats` 등 서버 9곳, 화면 2곳)을 기억 뇌 질의로 바꾼다. 그래프 그림도 `links`에서 그린다 | Kùzu 제거 |
 | **P3 뜻으로 찾기·LLM 추출** | 임베딩 워커, 하이브리드 검색, 근거 검증을 거치는 LLM 추출과 서술 요약 | 회상 품질 상승 |
 | **P4 개인정보 구조화** | `scope` 컬럼, `page_views` 투영, RLS, 진짜 삭제와 "잊어줘", 감사 로그 | 동의·삭제를 DB가 보장 |
 | **P5 GBrain 관계 정리** | 미러 제거, GBrain 형식 내보내기와 단방향 동기화 | 진실은 하나 |
+
+### 10.1 P1 구현 기록 (완료)
+
+**한 일.** 기억 공간의 SQLite(`tachi.db`, `mb_*` 표)를 PostgreSQL로 옮겼다. 앱 코드의 저장소 호출(약 430곳)은 그대로 둔다.
+
+| 파일 | 역할 |
+|---|---|
+| `server/db/sql.ts` | `DATABASE_URL`이 있으면 node-postgres 풀, 없으면 **PGLite**(`<dataDir>/pg`). 같은 SQL, 같은 인터페이스 |
+| `server/db/schema.ts` | 버전 있는 전진 전용 마이그레이션(`schema_version`). 모든 표에 `household_id`. 원본 표 + `messages` + `kv` + `brain_pages` / `brain_evidence` / `brain_links` |
+| `server/db/queue.ts` | 순서를 지키는 쓰기 대기열. 한 틱의 쓰기를 한 트랜잭션으로 커밋 |
+| `server/db/cols.ts` | 타입 컬럼·jsonb 값 정리(잘못된 시각, 소수 연도, NUL 문자) |
+| `server/db/index.ts` | 저장소 포트(`Db`): 원본 표 `Doc<T>`, `MessageRepo`, `KV`, `brain` + `flush` / `close` / `wipe`. 옛 SQLite 한 번 가져오기 |
+| `server/memory/store.ts` | 기억 뇌 저장(`BrainStore`): 페이지, 추가만 하는 근거, 연결 |
+
+**운영 모델: 가구 작업 집합 + 쓰기 대기열**
+- 한 가구는 **한 프로세스만** 맡는다. Postgres advisory lock(`pg_try_advisory_lock(hashtext('tachi:household:<id>'))`)으로 보장한다. 두 번째 프로세스는 시작할 때 거절된다.
+- 그 프로세스는 가구의 행을 메모리에 올려 두고 **동기적으로** 읽는다. 그래서 에이전트 맥락 만들기는 지금처럼 빠르다.
+- 쓰기는 메모리에 바로 반영하고, 같은 순서로 Postgres에 넣는다. 한 틱 안의 쓰기는 한 트랜잭션이다.
+  - 연결 문제(08·53·57P0·40001·40P01, ECONNRESET 등)는 같은 묶음을 순서 그대로 다시 시도한다(100ms → 5s).
+  - 절대 성공할 수 없는 문장은 하나씩 떼어 내 그것만 버리고 크게 기록한다(`writeStats().dropped`). 값 정리(`cols.ts`) 덕분에 실제로 생길 일은 거의 없다.
+- 종료 신호(SIGINT/SIGTERM)를 받으면 연결을 닫고 **대기 중인 쓰기를 모두 커밋한 뒤** 끝낸다. 15초 안에 못 끝내면 강제 종료한다.
+- 읽는 쪽은 언제나 **복사본**을 받는다. 돌려받은 객체를 고쳐도 다시 `put`하기 전에는 저장소가 바뀌지 않는다(옛 SQLite와 같은 약속).
+
+**감수한 것(의도한 절충).** 응답은 메모리 반영 직후에 나가고, Postgres 커밋은 같은 틱 끝에 일어난다(측정 p50 0.2~0.4ms). 프로세스가 **강제로 죽는** 순간에는 마지막 한 틱의 쓰기를 잃을 수 있다. 정상 종료와 재배포에서는 잃지 않는다. 메시지 원문처럼 잃으면 안 되는 쓰기를 커밋 후 응답하도록 바꾸는 일, 그리고 검색·과거 기록·회상을 SQL 질의로 옮기는 일은 다음 단계에서 경로별로 한다.
+
+**옛 데이터.** `<dataDir>/tachi.db`가 있고 가구가 비어 있으면 처음 부팅할 때 한 번 가져온다(원본 표, 메시지, kv, `mb_*` → `brain_*`, 근거 번호 유지). 파일은 지우지 않고, `kv['legacy-sqlite-imported']`에 기록을 남긴다. SQLite는 이제 이 가져오기(읽기 전용)와 추억책(`book.db`, 별도 제품)에만 남는다.
+
+**설정**
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `DATABASE_URL` | 없음 → PGLite `<dataDir>/pg` | 운영 Postgres |
+| `TACHI_HOUSEHOLD_ID` | `default` | 이 프로세스가 맡는 가구 |
+| `TACHI_PG_POOL` | 8 | node-postgres 풀 크기 |
+
+**검증**
+- `server/db/store.test.ts`(9개): 재시작 후 순서 그대로 남음, 메시지 창·커서·검색·수정 위치, 복사본, wipe와 근거 번호 재시작, 가구 분리, 옛 SQLite 가져오기, Postgres가 거부할 값, 한 가구 한 프로세스(Postgres), 대기열의 재시도와 격리.
+- 같은 테스트를 **실제 PostgreSQL 16**에서도 돌렸다(9/9). 앱 전체 시나리오(smoke, flows, messenger, memory, privacy3: 162개 확인)도 Postgres 16에서 통과했다.
+- 실제 서버를 띄우고 시드 직후 SIGTERM → 다시 띄움: 사용자·메시지·기억·페이지·근거·연결 수가 그대로다.
+
+**측정 (이 환경, 메시지 2만 건)**
+
+| | PGLite | PostgreSQL 16 |
+|---|---|---|
+| 부팅(열기 + 마이그레이션 + 적재) | 2.4s | 0.09s |
+| 쓰기 2만 건(메모리 반영) | 95ms | 108ms |
+| 쓰기 한 건이 커밋될 때까지 p50 / p95 | 0.2 / 0.3ms | 0.4 / 0.9ms |
+| 2만 건 일괄 커밋 | 3.6s | 3.1s |
+| 재시작 적재 | 0.4s | 0.09s |
+| 과거 기록 200건 + 검색(메모리) | 13ms | 12ms |
+
+**설계에서 아직 안 한 것(뒤 단계로).** RLS와 `scope`(P4), pgvector와 임베딩(P3), 해시 파티션(가구 수가 커질 때), outbox(P2~P3에서 화면 푸시와 함께), 객체 저장소(사진).
 
 ## 11. 남은 결정
 

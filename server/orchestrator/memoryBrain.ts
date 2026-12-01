@@ -9,7 +9,7 @@ import { getLocale } from './locale';
 import { uid, warn } from '../util/misc';
 
 export function createMemoryBrain(): MemoryBrain {
-  return new MemoryBrain(ctx.db.raw, {
+  return new MemoryBrain(ctx.db.brain, {
     locale: getLocale,
     now,
     senior,

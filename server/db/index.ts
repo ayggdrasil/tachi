@@ -1,93 +1,145 @@
-// SQLite persistence (better-sqlite3, WAL). Simple JSON-document tables + indexed columns where we query.
-import Database from 'better-sqlite3';
+// Tachi's store: PostgreSQL (PGLite locally, DATABASE_URL in production) — see docs/memory/ARCHITECTURE.md.
+//
+// One server process owns a household (advisory lock) and holds its working set in memory, so the hundreds of
+// read sites stay synchronous and fast. Every write updates the working set at once and is queued, in order, to
+// Postgres (queue.ts); writes in one tick commit together. Readers get copies: mutating a returned object never
+// changes the store until it is put back (the same contract the old SQLite JSON tables had).
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Artifact, Contact, Memory, Message, Poll, Room, SessionLog, Trip, User } from '../../shared/types';
+import type { TimelineEntry, BrainLink, BrainPage } from '../../shared/memoryBrain';
 import type { Reminder } from '../tools/types';
+import { BrainStore, evidenceParams } from '../memory/store';
+import { DOC_TABLES, migrate, type DocTable } from './schema';
+import { openSql, type Sql } from './sql';
+import { WriteQueue } from './queue';
+import { int, json, str, ts } from './cols';
 
-type Stmt = Database.Statement;
+const clone = <T>(x: T): T => structuredClone(x);
 
-class Doc<T extends { id: string }> {
-  private cache = new Map<string, Stmt>();
-  constructor(protected db: Database.Database, protected table: string) {}
-  protected stmt(sql: string): Stmt {
-    let s = this.cache.get(sql);
-    if (!s) { s = this.db.prepare(sql); this.cache.set(sql, s); }
-    return s;
+/** Extra indexed columns per collection (everything else lives in `data`). */
+const COLUMNS: Record<DocTable, (o: Record<string, unknown>) => Record<string, unknown>> = {
+  users: o => ({ role: str(o.role) }),
+  contacts: () => ({}),
+  rooms: o => ({ type: str(o.type) }),
+  memories: o => ({ owner_id: str(o.ownerId), status: str(o.status), visibility: str(o.visibility), year: int(o.year), created_at: ts(o.createdAt) }),
+  trips: o => ({ memory_id: str(o.memoryId), status: str(o.status) }),
+  artifacts: o => ({ room_id: str(o.roomId) }),
+  polls: () => ({}),
+  sessions: () => ({}),
+  reminders: () => ({}),
+};
+
+const EPOCH = '1970-01-01T00:00:00.000Z';
+
+class Seq { constructor(public n = 0) {} next(): number { return ++this.n; } }
+
+export class Doc<T extends { id: string }> {
+  private map = new Map<string, T>();
+  constructor(private q: WriteQueue, private household: string, private table: DocTable, private seq: Seq, rows: T[]) {
+    for (const r of rows) this.map.set(r.id, r);
   }
-  get(id: string): T | undefined {
-    const row = this.stmt(`SELECT data FROM ${this.table} WHERE id = ?`).get(id) as { data: string } | undefined;
-    return row ? (JSON.parse(row.data) as T) : undefined;
-  }
-  all(): T[] {
-    return (this.stmt(`SELECT data FROM ${this.table} ORDER BY rowid`).all() as { data: string }[]).map(r => JSON.parse(r.data) as T);
-  }
+  get(id: string): T | undefined { const v = this.map.get(id); return v ? clone(v) : undefined; }
+  all(): T[] { return [...this.map.values()].map(clone); }
   put(obj: T): T {
-    this.stmt(`INSERT INTO ${this.table}(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`).run(obj.id, JSON.stringify(obj));
+    const isNew = !this.map.has(obj.id);
+    this.map.set(obj.id, clone(obj));
+    const cols = COLUMNS[this.table](obj as unknown as Record<string, unknown>);
+    const names = Object.keys(cols);
+    const values = names.map(n => cols[n]);
+    const base = ['household_id', 'id', 'seq', ...names, 'data'];
+    const ph = base.map((_, i) => (i === base.length - 1 ? `$${i + 1}::jsonb` : `$${i + 1}`));
+    // seq keeps the insertion order (the old rowid): set on insert only, kept on update
+    this.q.push(
+      `insert into ${this.table} (${base.join(', ')}) values (${ph.join(', ')})
+       on conflict (household_id, id) do update set ${[...names, 'data'].map(n => `${n} = excluded.${n}`).join(', ')}`,
+      [this.household, obj.id, isNew ? this.seq.next() : this.seq.n, ...values, json(obj)],
+    );
     return obj;
   }
-  delete(id: string): void { this.stmt(`DELETE FROM ${this.table} WHERE id = ?`).run(id); }
-  find(pred: (x: T) => boolean): T | undefined { return this.all().find(pred); }
-  filter(pred: (x: T) => boolean): T[] { return this.all().filter(pred); }
+  delete(id: string): void {
+    if (!this.map.delete(id)) return;
+    this.q.push(`delete from ${this.table} where household_id = $1 and id = $2`, [this.household, id]);
+  }
+  find(pred: (x: T) => boolean): T | undefined { const v = [...this.map.values()].find(pred); return v ? clone(v) : undefined; }
+  filter(pred: (x: T) => boolean): T[] { return [...this.map.values()].filter(pred).map(clone); }
+  /** wipe helper: forget everything in memory (the caller queues the delete) */
+  clearMemory(): void { this.map.clear(); }
 }
 
-class MessageRepo {
-  constructor(private db: Database.Database) {}
+interface Slot { id: string; createdAt: string; seq: number }
+
+export class MessageRepo {
+  private byId = new Map<string, Message>();
+  private rooms = new Map<string, Slot[]>(); // per room, ordered by (created_at, seq) like the old index
+  private seqOf = new Map<string, number>();
+  constructor(private q: WriteQueue, private household: string, private seq: Seq, rows: (Message & { _seq: number })[]) {
+    for (const r of rows) { const { _seq, ...m } = r; this.place(m as Message, _seq); }
+  }
+  private place(m: Message, seq: number): void {
+    this.byId.set(m.id, m);
+    this.seqOf.set(m.id, seq);
+    const list = this.rooms.get(m.roomId) ?? [];
+    const slot = { id: m.id, createdAt: m.createdAt, seq };
+    let i = list.length;
+    while (i > 0 && (list[i - 1].createdAt > slot.createdAt || (list[i - 1].createdAt === slot.createdAt && list[i - 1].seq > slot.seq))) i--;
+    list.splice(i, 0, slot);
+    this.rooms.set(m.roomId, list);
+  }
   insert(m: Message): Message {
-    this.db.prepare(
-      `INSERT INTO messages(id, room_id, created_at, data) VALUES(?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
-    ).run(m.id, m.roomId, m.createdAt, JSON.stringify(m));
+    const existing = this.byId.has(m.id);
+    if (existing) this.byId.set(m.id, clone(m)); // keeps its place (created_at is not updated on conflict)
+    else this.place(clone(m), this.seq.next());
+    this.q.push(
+      `insert into messages (household_id, id, seq, room_id, created_at, sender_id, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb)
+       on conflict (household_id, id) do update set data = excluded.data`,
+      [this.household, m.id, this.seqOf.get(m.id)!, m.roomId, ts(m.createdAt) ?? EPOCH, str(m.senderId), json(m)],
+    );
     return m;
   }
   update(m: Message): Message { return this.insert(m); }
-  get(id: string): Message | undefined {
-    const row = this.db.prepare('SELECT data FROM messages WHERE id = ?').get(id) as { data: string } | undefined;
-    return row ? (JSON.parse(row.data) as Message) : undefined;
-  }
+  get(id: string): Message | undefined { const v = this.byId.get(id); return v ? clone(v) : undefined; }
   /** messages strictly older than `before` (oldest first) */
   byRoomBefore(roomId: string, before: string, limit: number): Message[] {
-    const rows = this.db.prepare(
-      `SELECT data FROM (SELECT data, created_at AS c, rowid AS r FROM messages WHERE room_id = ? AND created_at < ? ORDER BY c DESC, r DESC LIMIT ?)
-       ORDER BY c, r`,
-    ).all(roomId, before, limit) as { data: string }[];
-    return rows.map(r => JSON.parse(r.data) as Message);
+    const list = (this.rooms.get(roomId) ?? []).filter(s => s.createdAt < before);
+    return list.slice(-limit).map(s => clone(this.byId.get(s.id)!));
   }
   /** raw text search inside the given rooms, newest first (callers must re-check the projected text) */
   search(roomIds: string[], q: string, limit: number): Message[] {
     if (!roomIds.length || !q) return [];
-    const rows = this.db.prepare(
-      `SELECT data FROM messages WHERE room_id IN (${roomIds.map(() => '?').join(',')})
-       AND instr(lower(json_extract(data, '$.text')), lower(?)) > 0 ORDER BY created_at DESC LIMIT ?`,
-    ).all(...roomIds, q, limit) as { data: string }[];
-    return rows.map(r => JSON.parse(r.data) as Message);
+    const needle = q.toLowerCase();
+    const hits: Slot[] = [];
+    for (const r of roomIds) for (const s of this.rooms.get(r) ?? []) if ((this.byId.get(s.id)?.text ?? '').toLowerCase().includes(needle)) hits.push(s);
+    hits.sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : b.seq - a.seq));
+    return hits.slice(0, limit).map(s => clone(this.byId.get(s.id)!));
   }
   byRoom(roomId: string, limit = 200): Message[] {
-    const rows = this.db.prepare(
-      `SELECT data FROM (SELECT data, created_at AS c, rowid AS r FROM messages WHERE room_id = ? ORDER BY c DESC, r DESC LIMIT ?)
-       ORDER BY c, r`,
-    ).all(roomId, limit) as { data: string }[];
-    return rows.map(r => JSON.parse(r.data) as Message);
+    return (this.rooms.get(roomId) ?? []).slice(-limit).map(s => clone(this.byId.get(s.id)!));
   }
+  clearMemory(): void { this.byId.clear(); this.rooms.clear(); this.seqOf.clear(); }
 }
 
-class KV {
-  constructor(private db: Database.Database) {}
-  get<T>(key: string): T | undefined {
-    const row = this.db.prepare('SELECT data FROM kv WHERE key = ?').get(key) as { data: string } | undefined;
-    return row ? (JSON.parse(row.data) as T) : undefined;
-  }
+export class KV {
+  private map = new Map<string, unknown>();
+  constructor(private q: WriteQueue, private household: string, rows: { key: string; data: unknown }[]) { for (const r of rows) this.map.set(r.key, r.data); }
+  get<T>(key: string): T | undefined { return this.map.has(key) ? clone(this.map.get(key) as T) : undefined; }
   set<T>(key: string, value: T): T {
-    this.db.prepare('INSERT INTO kv(key, data) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET data = excluded.data').run(key, JSON.stringify(value));
+    this.map.set(key, clone(value));
+    this.q.push(`insert into kv (household_id, key, data) values ($1, $2, $3::jsonb) on conflict (household_id, key) do update set data = excluded.data`,
+      [this.household, key, json(value)]);
     return value;
   }
-  del(key: string): void { this.db.prepare('DELETE FROM kv WHERE key = ?').run(key); }
+  del(key: string): void {
+    if (!this.map.delete(key)) return;
+    this.q.push('delete from kv where household_id = $1 and key = $2', [this.household, key]);
+  }
+  clearMemory(): void { this.map.clear(); }
 }
 
-const DOC_TABLES = ['users', 'contacts', 'rooms', 'memories', 'trips', 'artifacts', 'polls', 'sessions', 'reminders'] as const;
-
 export interface Db {
-  raw: Database.Database;
+  /** the household this process owns */
+  household: string;
+  sql: Sql;
   users: Doc<User>;
   contacts: Doc<Contact>;
   rooms: Doc<Room>;
@@ -99,46 +151,140 @@ export interface Db {
   sessions: Doc<SessionLog>;
   reminders: Doc<Reminder>;
   kv: KV;
+  /** the memory brain's pages, evidence and links */
+  brain: BrainStore;
+  /** everything queued so far is durable in Postgres */
+  flush(): Promise<void>;
+  /** queue health (writes committed, pending, dropped) */
+  writeStats(): { written: number; pending: number; dropped: number; lastError?: string };
   wipe(): void;
-  close(): void;
+  close(): Promise<void>;
 }
 
-export function openDb(dataDir: string): Db {
+export interface OpenDbOptions {
+  /** production Postgres; default process.env.DATABASE_URL. Without it, PGLite under <dataDir>/pg */
+  url?: string;
+  /** default process.env.TACHI_HOUSEHOLD_ID or 'default' */
+  household?: string;
+}
+
+export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise<Db> {
   fs.mkdirSync(dataDir, { recursive: true });
-  const raw = new Database(path.join(dataDir, 'tachi.db'));
-  raw.pragma('journal_mode = WAL');
-  raw.pragma('synchronous = NORMAL');
-  for (const t of DOC_TABLES) raw.exec(`CREATE TABLE IF NOT EXISTS ${t}(id TEXT PRIMARY KEY, data TEXT NOT NULL)`);
-  raw.exec(`CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, room_id TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)`);
-  raw.exec(`CREATE INDEX IF NOT EXISTS idx_messages_room ON messages(room_id, created_at)`);
-  raw.exec(`CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, data TEXT NOT NULL)`);
-  // memory brain (server/memory): GBrain-style pages, an append-only timeline, typed links
-  raw.exec(`CREATE TABLE IF NOT EXISTS mb_pages(slug TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL)`);
-  raw.exec(`CREATE TABLE IF NOT EXISTS mb_timeline(id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL, told_at TEXT NOT NULL, data TEXT NOT NULL)`);
-  raw.exec(`CREATE INDEX IF NOT EXISTS idx_mb_timeline_slug ON mb_timeline(slug, id)`);
-  raw.exec(`CREATE TABLE IF NOT EXISTS mb_links(id INTEGER PRIMARY KEY AUTOINCREMENT, from_slug TEXT NOT NULL, to_slug TEXT NOT NULL, type TEXT NOT NULL, data TEXT NOT NULL, UNIQUE(from_slug, to_slug, type))`);
+  const url = opts.url ?? (process.env.DATABASE_URL?.trim() || undefined);
+  const sql = await openSql(url ? { url } : { dir: path.join(dataDir, 'pg') });
+  await migrate(sql);
+  const household = opts.household ?? (process.env.TACHI_HOUSEHOLD_ID?.trim() || 'default');
+  if (!(await sql.lockHousehold(household))) {
+    await sql.close();
+    throw new Error(`household "${household}" is owned by another Tachi process (Postgres advisory lock)`);
+  }
+  await sql.query('insert into households (id) values ($1) on conflict (id) do nothing', [household]);
+  await importLegacySqlite(sql, household, dataDir);
+
+  // load the working set
+  const seq = new Seq();
+  const q = new WriteQueue(sql);
+  const docs = {} as Record<DocTable, Doc<{ id: string }>>;
+  for (const t of DOC_TABLES) {
+    const rows = await sql.query<{ data: { id: string }; seq: string | number }>(`select data, seq from ${t} where household_id = $1 order by seq`, [household]);
+    for (const r of rows) seq.n = Math.max(seq.n, Number(r.seq));
+    docs[t] = new Doc(q, household, t, seq, rows.map(r => r.data));
+  }
+  const msgRows = await sql.query<{ data: Message; seq: string | number }>('select data, seq from messages where household_id = $1 order by seq', [household]);
+  for (const r of msgRows) seq.n = Math.max(seq.n, Number(r.seq));
+  const messages = new MessageRepo(q, household, seq, msgRows.map(r => ({ ...r.data, _seq: Number(r.seq) })));
+  const kv = new KV(q, household, await sql.query<{ key: string; data: unknown }>('select key, data from kv where household_id = $1', [household]));
+  const brain = new BrainStore(q, household, {
+    pages: (await sql.query<{ data: BrainPage }>('select data from brain_pages where household_id = $1', [household])).map(r => r.data),
+    entries: (await sql.query<{ id: string | number; data: TimelineEntry }>('select id, data from brain_evidence where household_id = $1 order by id', [household]))
+      .map(r => ({ ...r.data, id: Number(r.id) })),
+    links: (await sql.query<{ id: string | number; data: BrainLink }>('select id, data from brain_links where household_id = $1 order by id', [household]))
+      .map(r => ({ ...r.data, id: Number(r.id) })),
+  });
+
   const db: Db = {
-    raw,
-    users: new Doc<User>(raw, 'users'),
-    contacts: new Doc<Contact>(raw, 'contacts'),
-    rooms: new Doc<Room>(raw, 'rooms'),
-    messages: new MessageRepo(raw),
-    memories: new Doc<Memory>(raw, 'memories'),
-    trips: new Doc<Trip>(raw, 'trips'),
-    artifacts: new Doc<Artifact>(raw, 'artifacts'),
-    polls: new Doc<Poll>(raw, 'polls'),
-    sessions: new Doc<SessionLog>(raw, 'sessions'),
-    reminders: new Doc<Reminder>(raw, 'reminders'),
-    kv: new KV(raw),
+    household, sql,
+    users: docs.users as unknown as Doc<User>,
+    contacts: docs.contacts as unknown as Doc<Contact>,
+    rooms: docs.rooms as unknown as Doc<Room>,
+    messages,
+    memories: docs.memories as unknown as Doc<Memory>,
+    trips: docs.trips as unknown as Doc<Trip>,
+    artifacts: docs.artifacts as unknown as Doc<Artifact>,
+    polls: docs.polls as unknown as Doc<Poll>,
+    sessions: docs.sessions as unknown as Doc<SessionLog>,
+    reminders: docs.reminders as unknown as Doc<Reminder>,
+    kv,
+    brain,
+    flush: () => q.flush(),
+    writeStats: () => ({ written: q.written, pending: q.pending, dropped: q.dropped, lastError: q.lastError }),
     wipe() {
-      raw.transaction(() => {
-        for (const t of DOC_TABLES) raw.exec(`DELETE FROM ${t}`);
-        raw.exec('DELETE FROM messages');
-        raw.exec('DELETE FROM kv');
-        raw.exec('DELETE FROM mb_pages'); raw.exec('DELETE FROM mb_timeline'); raw.exec('DELETE FROM mb_links'); raw.exec(`DELETE FROM sqlite_sequence WHERE name IN ('mb_timeline', 'mb_links')`);
-      })();
+      for (const t of DOC_TABLES) { docs[t].clearMemory(); q.push(`delete from ${t} where household_id = $1`, [household]); }
+      messages.clearMemory(); q.push('delete from messages where household_id = $1', [household]);
+      kv.clearMemory(); q.push('delete from kv where household_id = $1', [household]);
+      brain.wipe();
     },
-    close() { raw.close(); },
+    async close() { await q.close(); await sql.close(); },
   };
   return db;
+}
+
+/**
+ * One-time move from the old SQLite file (data/tachi.db) into an empty household. The file is left in place
+ * (renamed nothing, deleted nothing); a kv marker records the import.
+ */
+async function importLegacySqlite(sql: Sql, household: string, dataDir: string): Promise<void> {
+  const file = path.join(dataDir, 'tachi.db');
+  if (!fs.existsSync(file)) return;
+  const has = await sql.query<{ n: number }>('select count(*)::int as n from users where household_id = $1', [household]);
+  if (Number(has[0]?.n) > 0) return;
+  const { default: Database } = await import('better-sqlite3');
+  const old = new Database(file, { readonly: true, fileMustExist: true });
+  const tables = new Set((old.prepare("select name from sqlite_master where type = 'table'").all() as { name: string }[]).map(r => r.name));
+  let n = 0;
+  await sql.transaction(async tx => {
+    let s = 0;
+    for (const t of DOC_TABLES) {
+      if (!tables.has(t)) continue;
+      for (const r of old.prepare(`select data from ${t} order by rowid`).all() as { data: string }[]) {
+        const obj = JSON.parse(r.data) as Record<string, unknown> & { id: string };
+        const cols = COLUMNS[t](obj);
+        const names = Object.keys(cols);
+        const base = ['household_id', 'id', 'seq', ...names, 'data'];
+        await tx.query(`insert into ${t} (${base.join(', ')}) values (${base.map((_, i) => (i === base.length - 1 ? `$${i + 1}::jsonb` : `$${i + 1}`)).join(', ')}) on conflict do nothing`,
+          [household, obj.id, ++s, ...names.map(k => cols[k]), json(obj)]);
+        n++;
+      }
+    }
+    if (tables.has('messages')) {
+      for (const r of old.prepare('select data from messages order by created_at, rowid').all() as { data: string }[]) {
+        const m = JSON.parse(r.data) as Message;
+        await tx.query('insert into messages (household_id, id, seq, room_id, created_at, sender_id, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb) on conflict do nothing',
+          [household, m.id, ++s, m.roomId, ts(m.createdAt) ?? EPOCH, str(m.senderId), json(m)]);
+        n++;
+      }
+    }
+    if (tables.has('kv')) for (const r of old.prepare('select key, data from kv').all() as { key: string; data: string }[]) {
+      await tx.query('insert into kv (household_id, key, data) values ($1, $2, $3::jsonb) on conflict do nothing', [household, r.key, json(JSON.parse(r.data))]); n++;
+    }
+    if (tables.has('mb_pages')) for (const r of old.prepare('select data from mb_pages').all() as { data: string }[]) {
+      const p = JSON.parse(r.data) as BrainPage;
+      await tx.query('insert into brain_pages (household_id, slug, type, title, merged_into, data) values ($1, $2, $3, $4, $5, $6::jsonb) on conflict do nothing',
+        [household, p.slug, str(p.type) ?? 'topic', str(p.title) ?? p.slug, str(p.mergedInto), json(p)]); n++;
+    }
+    if (tables.has('mb_timeline')) for (const r of old.prepare('select id, data from mb_timeline order by id').all() as { id: number; data: string }[]) {
+      const e = { ...(JSON.parse(r.data) as TimelineEntry), id: r.id };
+      await tx.query(`insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb) on conflict do nothing`, evidenceParams(household, e)); n++;
+    }
+    if (tables.has('mb_links')) for (const r of old.prepare('select id, data from mb_links order by id').all() as { id: number; data: string }[]) {
+      const l = JSON.parse(r.data) as BrainLink;
+      await tx.query('insert into brain_links (household_id, id, from_slug, to_slug, type, source, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb) on conflict do nothing',
+        [household, r.id, l.from, l.to, l.type, str(l.source), json(l)]); n++;
+    }
+    await tx.query('insert into kv (household_id, key, data) values ($1, $2, $3::jsonb) on conflict (household_id, key) do update set data = excluded.data',
+      [household, 'legacy-sqlite-imported', json({ at: new Date().toISOString(), rows: n, file: 'tachi.db' })]);
+  });
+  old.close();
+  console.log(`[db] imported ${n} rows from the old SQLite file ${file} into household "${household}"`);
 }

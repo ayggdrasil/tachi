@@ -8,7 +8,7 @@ if (!process.env.TACHI_DIRECTOR_KEY) process.env.TACHI_DIRECTOR_KEY = nanoid(6);
 const DIRECTOR_KEY = process.env.TACHI_DIRECTOR_KEY;
 const PORT = Number(process.env.PORT || 4100);
 
-const { listen, ctx, book } = await createApp({ dataDir: process.env.TACHI_DATA_DIR || undefined,  port: PORT });
+const { listen, close, ctx, book } = await createApp({ dataDir: process.env.TACHI_DATA_DIR || undefined,  port: PORT });
 await listen(PORT);
 
 const urls = lanUrls(PORT);
@@ -31,5 +31,17 @@ if ((process.env.HTTPS_PROXY || process.env.https_proxy) && process.env.NODE_USE
   console.warn('[tachi:warn] HTTPS_PROXY is set but this process was started without NODE_USE_ENV_PROXY=1: LLM requests bypass the proxy. Use `npm start` / `npm run demo`.');
 }
 
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => process.exit(0));
+// shutdown: stop taking traffic, then make every queued write durable before exiting (a second signal exits at once)
+let stopping = false;
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    const pending = ctx.db.writeStats().pending;
+    if (pending) console.log(`[tachi] saving ${pending} pending writes…`);
+    const force = setTimeout(() => { console.warn('[tachi:warn] shutdown timed out; exiting'); process.exit(1); }, 15_000);
+    force.unref();
+    close().then(() => process.exit(0), e => { console.warn('[tachi:warn] shutdown error', e); process.exit(1); });
+  });
+}
 process.on('unhandledRejection', e => console.warn('[tachi:warn] unhandledRejection', e));

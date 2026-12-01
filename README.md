@@ -154,6 +154,18 @@ npm run demo
 Open <http://localhost:4100/demo> for the Director console (or <http://localhost:4100/> to pick a role).
 Development with hot reload: `npm run dev` → <http://localhost:5173>.
 
+### Database
+
+Nothing to install: Tachi runs an embedded PostgreSQL (PGLite) under `data/pg`. For production, point it at a managed Postgres (14+, with the `pg_trgm` extension):
+
+```bash
+DATABASE_URL=postgres://user:pass@host:5432/tachi   # default: PGLite under data/pg
+TACHI_HOUSEHOLD_ID=kim-family                       # the household this process owns (default: default)
+TACHI_PG_POOL=8                                     # connection pool size
+```
+
+Migrations run at boot. A second process for the same household is refused (Postgres advisory lock). `Ctrl-C` / `SIGTERM` saves every pending write before exiting.
+
 ### Real LLMs (optional)
 
 **Gemini is the default model.** With `GEMINI_API_KEY` set, Tachi runs on **Gemini Flash** (Gemini Pro is one click away in the Director console). Easiest: paste a key in the **AI model** card on <http://localhost:4100> (see [For judges](#for-judges)). Or copy `.env.example` to `.env` (gitignored) and fill it in:
@@ -291,12 +303,13 @@ web (Vite + React 19)                     server (Node + tsx)
                                              brain (LLM providers   graph (Kùzu embedded
                                              + demo heuristics)     graph DB, Cypher)
                                                          │
-                                                  SQLite (better-sqlite3): users, rooms,
-                                                  messages, memories, artifacts, polls, health…
+                                                  PostgreSQL (PGLite locally): users, rooms,
+                                                  messages, memories, memory brain, health…
 ```
 
 - `shared/types.ts` — single contract for domain types and socket events.
 - `server/brain/` — Gemini (OpenAI-compatible endpoint), Anthropic Messages API & OpenAI Chat Completions via `fetch`, runtime model switching, Korean prompts, offline heuristics with identical return types.
+- `server/db/` — PostgreSQL store: PGLite (embedded, `data/pg`) by default, a managed Postgres with `DATABASE_URL`. One process owns a household (advisory lock) and serves reads from its in-memory working set; writes go to Postgres in order through a write-behind queue and are flushed on shutdown. An old `data/tachi.db` is imported once. See [docs/memory/ARCHITECTURE.md §10.1](docs/memory/ARCHITECTURE.md).
 - `server/graph/` — Kùzu schema `Memory, Person, Place, Era, Event, Emotion, Topic` with `APPEARS_IN, TAKEN_AT, IN_ERA, ABOUT, EVOKES, MENTIONS, FAMILY_OF`; in-memory fallback if the native module can't load.
 - `server/graph/gbrain.ts` — optional GBrain mirror: MCP client for `gbrain serve --http`, Memory → pages + typed links, background write queue, deep recall (see [GBrain memory mirror](#gbrain-memory-mirror-optional)).
 - Privacy is enforced where context is assembled (family Q&A, reports, bootstrap, socket fan-out).
@@ -307,7 +320,7 @@ web (Vite + React 19)                     server (Node + tsx)
 |---|---|
 | `npm run demo` | Build the web app and serve everything on :4100 |
 | `npm run dev` | Server (watch) + Vite dev server |
-| `npm run reset` | Reset the database and graph to the demo seed |
+| `npm run reset` | Reset the household (Postgres) and graph to the demo seed |
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests (brain, graph, providers) + flow, security, P0 and end-to-end smoke suites |
 | `npx tsx server/scripts/smoke.ts` | End-to-end socket smoke test of the whole demo |

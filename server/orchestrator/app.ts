@@ -62,7 +62,7 @@ export async function createApp(opts: AppOptions = {}) {
   const io: IO = new Server(server, { cors: { origin: true }, maxHttpBufferSize: 2e6 }) as IO;
 
   Object.assign(ctx, {
-    io, db: openDb(dataDir), dataDir, rootDir: ROOT, paceMs: opts.paceMs ?? Number(process.env.TACHI_PACE_MS || 800),
+    io, db: await openDb(dataDir), dataDir, rootDir: ROOT, paceMs: opts.paceMs ?? Number(process.env.TACHI_PACE_MS || 800),
     brain: opts.brain ?? createBrain(), graph: createGraphStore({ dataDir }),
   });
   ctx.memory = createMemoryBrain();
@@ -216,7 +216,7 @@ export async function createApp(opts: AppOptions = {}) {
     ctx.gen++;
     await io.close();
     if (server.listening) await new Promise<void>(r => server.close(() => r()));
-    try { ctx.db.close(); } catch { /* already closed */ }
+    try { await ctx.db.close(); } catch { /* already closed */ }
   };
   if (!opts.quiet) log('app ready');
   return { app, server, io, listen, close, ctx, book };
