@@ -120,7 +120,7 @@ function seedSessions(t: T): SessionLog[] {
   };
   return [
     mk('sess-seed-morning', '09:01', 'proactive', t('Morning check-in', '아침 안부'), 'daily', t('Chatted over morning greetings about how she was feeling.', '아침 인사를 나누며 컨디션을 이야기하셨어요.')),
-    mk('sess-seed-memory', '14:12', 'proactive', t('Haeundae photo story', '해운대 사진 이야기'), 'memory', t('Talked about the 1988 Haeundae family vacation photo.', '1988년 해운대 가족 피서 사진 이야기를 나누셨어요.')),
+    { ...mk('sess-seed-memory', '14:12', 'proactive', t('Haeundae photo story', '해운대 사진 이야기'), 'memory', t('Talked about the 1988 Haeundae family vacation photo.', '1988년 해운대 가족 피서 사진 이야기를 나누셨어요.')), memoryId: 'mem-haeundae-1988' },
     mk('sess-seed-evening', '19:34', 'proactive', t('Evening check-in', '저녁 인사'), 'daily', t('Exchanged evening greetings.', '저녁 인사를 나누셨어요.')),
   ];
 }
@@ -135,7 +135,7 @@ function seedMessages(sessions: SessionLog[], l: Locale, t: T): Message[] {
     sessions: sessions.map(s => {
       const priv = DEFAULT_PRIVACY[s.category] === 'private';
       const d = new Date(s.startedAt);
-      return { time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`, title: s.title, summary: priv ? t('A private conversation', '비공개 대화예요') : s.summary, category: s.category, isPrivate: priv };
+      return { time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`, title: s.title, summary: priv ? t('A private conversation', '비공개 대화예요') : s.summary, category: s.category, isPrivate: priv, ...(!priv && s.memoryId ? { memoryId: s.memoryId } : {}) };
     }),
   };
   return [

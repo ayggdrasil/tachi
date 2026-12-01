@@ -8,9 +8,9 @@ import { BrainGraph } from '../memory/graph';
 import { MemoryBrain, type BrainHost } from '../memory/index';
 import { BrainStore } from '../memory/store';
 import { WriteQueue } from '../db/queue';
-import type { Sql } from '../db/sql';
+import { nullSql, type Sql } from '../db/sql';
 
-const SINK: Sql = { kind: 'pglite', query: async () => [], exec: async () => undefined, transaction: async fn => fn({ query: async () => [] }), lockHousehold: async () => true, close: async () => undefined };
+const SINK: Sql = nullSql();
 
 const m1: Memory = {
   id: 'm1', ownerId: 'mom', title: '1984년 봄, 경주 불국사 가족여행', story: '다보탑 앞에서 사진을 찍는데 민준이가 도망가서 한참 웃었어요.', summary: '가족과 불국사에 갔어요.',

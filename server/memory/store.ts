@@ -4,7 +4,7 @@
 // its fields, then putPage it), timeline entries and links come back as the frozen originals. An in-place edit of
 // anything nested throws instead of drifting from the database. The timeline is append-only by API: no update or delete for entries (a correction is
 // a NEW entry; the compiler decides what is current). Ids restart at 1 after a wipe, so a rebuild is identical.
-import type { BrainLink, BrainPage, TimelineEntry } from '../../shared/memoryBrain';
+import { entryScope, type BrainLink, type BrainPage, type TimelineEntry } from '../../shared/memoryBrain';
 import type { WriteQueue } from '../db/queue';
 import { int, json, str, ts } from '../db/cols';
 
@@ -21,7 +21,7 @@ const editable = (p: BrainPage): BrainPage => ({ ...p, aliases: [...p.aliases] }
 /** bind values for one brain_evidence row ($1..$12), shared with the legacy import */
 export function evidenceParams(household: string, e: TimelineEntry): unknown[] {
   return [household, e.id, e.slug, ts(e.toldAt) ?? '1970-01-01T00:00:00.000Z', str(e.source?.kind) ?? 'unknown', str(e.source?.ref) ?? '',
-    str(e.claim?.key), str(e.claim?.value), int(e.when?.year), str(e.memoryId), !!e.corrects, json(e)];
+    str(e.claim?.key), str(e.claim?.value), int(e.when?.year), str(e.memoryId), !!e.corrects, json(e), e.scope ?? entryScope(e)];
 }
 
 export class BrainStore {
@@ -85,11 +85,11 @@ export class BrainStore {
   // ── timeline (append-only) ──
   append(e: Omit<TimelineEntry, 'id'>): TimelineEntry {
     this.changes++;
-    const entry = frozen({ ...clone(e), id: this.nextEntry++ } as TimelineEntry);
+    const entry = frozen({ ...clone(e), id: this.nextEntry++, scope: e.scope ?? entryScope(e) } as TimelineEntry);
     this.index(entry);
     this.q.push(
-      `insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb)`,
+      `insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data, scope)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)`,
       evidenceParams(this.household, entry),
     );
     return entry;
@@ -111,13 +111,14 @@ export class BrainStore {
     const key = `${l.from}|${l.to}|${l.type}`;
     if (this.linkKeys.has(key)) return false;
     this.changes++;
-    const row = frozen({ ...clone(l), id: this.nextLink++ });
+    const scope = l.scope ?? (l.source?.startsWith('chat:') ? 'senior_only' : 'household');
+    const row = frozen({ ...clone(l), scope, id: this.nextLink++ });
     this.links.push(row);
     this.linkKeys.add(key);
     this.q.push(
-      `insert into brain_links (household_id, id, from_slug, to_slug, type, source, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb)
+      `insert into brain_links (household_id, id, from_slug, to_slug, type, source, data, scope) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
        on conflict (household_id, from_slug, to_slug, type) do nothing`,
-      [this.household, row.id, l.from, l.to, l.type, str(l.source), json(l)],
+      [this.household, row.id, l.from, l.to, l.type, str(l.source), json({ ...l, scope }), scope],
     );
     return true;
   }
@@ -125,6 +126,35 @@ export class BrainStore {
   linksFrom(slug: string): BrainLink[] { return this.links.filter(l => l.from === slug).map(this.strip); }
   linksTo(slug: string): BrainLink[] { return this.links.filter(l => l.to === slug).map(this.strip); }
   allLinks(): BrainLink[] { return this.links.map(this.strip); }
+
+  /**
+   * Real deletion (a memory deleted, a conversation forgotten): the matching evidence and links leave memory and the
+   * database. Ids are never reused. This is the only way anything leaves the timeline.
+   */
+  forget(o: { entry?: (e: TimelineEntry) => boolean; link?: (l: BrainLink & { id: number }) => boolean }): { entries: TimelineEntry[]; links: (BrainLink & { id: number })[] } {
+    const entries = o.entry ? this.entries.filter(o.entry) : [];
+    const links = o.link ? this.links.filter(o.link) : [];
+    if (!entries.length && !links.length) return { entries, links };
+    this.changes++;
+    const ids = new Set(entries.map(e => e.id));
+    this.entries = this.entries.filter(e => !ids.has(e.id));
+    this.bySlug.clear();
+    for (const e of this.entries) { const l = this.bySlug.get(e.slug); if (l) l.push(e); else this.bySlug.set(e.slug, [e]); }
+    const lids = new Set(links.map(l => l.id));
+    this.links = this.links.filter(l => !lids.has(l.id));
+    for (const l of links) this.linkKeys.delete(`${l.from}|${l.to}|${l.type}`);
+    if (ids.size) this.q.push('delete from brain_evidence where household_id = $1 and id = any($2::bigint[])', [this.household, [...ids]]);
+    if (lids.size) this.q.push('delete from brain_links where household_id = $1 and id = any($2::bigint[])', [this.household, [...lids]]);
+    return { entries, links };
+  }
+
+  /** Delete a page for real (it has no evidence left). */
+  deletePage(slug: string): boolean {
+    if (!this.pageMap.delete(slug)) return false;
+    this.changes++;
+    this.q.push('delete from brain_pages where household_id = $1 and slug = $2', [this.household, slug]);
+    return true;
+  }
 
   /** Empty the brain (rebuild); ids restart at 1 so a rebuild from the same record is identical, citations included. */
   wipe(): void {

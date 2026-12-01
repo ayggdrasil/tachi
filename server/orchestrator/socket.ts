@@ -1,5 +1,6 @@
 // Socket.IO wiring: hello/claims/presence, event handlers, privacy/model/demo controls.
 import { DIRECTOR_ID, SENIOR_ID } from '../../shared/constants';
+import { deleteMemory, mayDelete } from './forget';
 import type { Memory, ModelKey, ProactiveKind, Visibility } from '../../shared/types';
 import { ctx, type IO, type Sock } from './ctx';
 import { buildBootstrap } from './bootstrap';
@@ -188,19 +189,20 @@ export function attachSocketHandlers(io: IO): void {
       if (!u) { ack({ error: st('err.connectFirst') }); return; }
       try { ack(searchMessages(u, p)); } catch (e) { warn('message:search failed:', e); ack({ error: st('err.generic') }); }
     });
-    // ── memory brain (privacy: MemoryBrain.view/index project per viewer; non-kin get nothing) ──
-    sock.on('brain:index', (_p, ack) => {
+    // ── memory brain (privacy: her and the Director see the brain; the family see their projection, read through the
+    //    family_* views as the tachi_family database role; anyone else gets nothing) ──
+    sock.on('brain:index', async (_p, ack) => {
       const u = uid();
       if (typeof ack !== 'function') return;
       if (!u || ctx.resetting) { ack({ error: st('err.connectFirst') }); return; }
-      try { const r = ctx.memory.index(u); ack(r ?? { error: st('brain.denied') }); } catch (e) { warn('brain:index failed:', e); ack({ error: st('err.generic') }); }
+      try { const r = await ctx.memory.indexAs(u); ack(r ?? { error: st('brain.denied') }); } catch (e) { warn('brain:index failed:', e); ack({ error: st('err.generic') }); }
     });
-    sock.on('brain:page', (p, ack) => {
+    sock.on('brain:page', async (p, ack) => {
       const u = uid();
       if (typeof ack !== 'function') return;
       if (!u || ctx.resetting) { ack({ error: st('err.connectFirst') }); return; }
       const slug = typeof p?.slug === 'string' ? p.slug.slice(0, 200) : '';
-      try { const v = slug ? ctx.memory.view(slug, u) : null; ack(v ?? { error: st('brain.notFound') }); } catch (e) { warn('brain:page failed:', e); ack({ error: st('err.generic') }); }
+      try { const v = slug ? await ctx.memory.viewAs(slug, u) : null; ack(v ?? { error: st('brain.notFound') }); } catch (e) { warn('brain:page failed:', e); ack({ error: st('err.generic') }); }
     });
     sock.on('brain:dream', (_p, ack) => {
       const u = uid();
@@ -301,6 +303,17 @@ export function attachSocketHandlers(io: IO): void {
       }, sock);
     });
     sock.on('memory:visibility', p => { const u = uid(); if (u && p) safe('memory:visibility', () => setMemoryVisibility(u, p.memoryId, p.visibility), sock); });
+    // real deletion: her own memories (and the Director's demo); everyone else is refused
+    sock.on('memory:delete', (p, ack) => {
+      const u = uid();
+      if (typeof ack !== 'function') return;
+      if (!u || ctx.resetting) { ack({ error: st('err.connectFirst') }); return; }
+      if (!mayDelete(u)) { ack({ error: st('brain.denied') }); return; }
+      const id = typeof p?.memoryId === 'string' ? p.memoryId : '';
+      const m = id ? ctx.db.memories.get(id) : undefined;
+      if (!m || m.ownerId !== SENIOR_ID) { ack({ error: st('brain.notFound') }); return; }
+      try { runWithGen(ctx.gen, () => deleteMemory(id, u)); ack({ ok: true }); } catch (e) { warn('memory:delete failed:', e); ack({ error: st('err.generic') }); }
+    });
 
     sock.on('model:set', p => {
       if (!requireDirector(sock)) return;

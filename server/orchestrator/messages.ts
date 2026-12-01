@@ -12,7 +12,7 @@ import { handleDmMessage } from './dm';
 import { st } from '../i18n';
 import { warn } from '../util/misc';
 
-const SENIOR_ACTIONS = new Set(['share_memory', 'skip_share', 'accept_trip', 'decline_trip', 'share_trip', 'make_gathering']);
+const SENIOR_ACTIONS = new Set(['share_memory', 'skip_share', 'accept_trip', 'decline_trip', 'share_trip', 'make_gathering', 'delete_memory', 'keep_memory']);
 
 async function fallback(roomId: ID, err: unknown): Promise<void> {
   warn('handler failed:', err);
@@ -56,7 +56,7 @@ export function handleIncoming(userId: ID, roomId: ID, input: { text?: string; p
 async function route(room: Room, userId: ID, text: string | undefined, photoUrl: string | undefined, msg: Message): Promise<void> {
   const fresh = ctx.db.rooms.get(room.id) ?? room;
   if (fresh.type === 'dm') await handleDmMessage(fresh, userId, msg);
-  else if (fresh.type === 'tachi') await handleSeniorInput(fresh, userId, text, photoUrl);
+  else if (fresh.type === 'tachi') await handleSeniorInput(fresh, userId, text, photoUrl, msg.id); // the brain files what it learns under this message (so it can be forgotten)
   // replying to one of Tachi's messages addresses Tachi (like replying to a bot in a Telegram group)
   else if (fresh.type === 'family') await handleFamilyInput(fresh, userId, text, msg, msg.replyTo?.senderId === TACHI_ID);
   else if (fresh.type === 'personal') await handlePersonalInput(fresh, userId, text, photoUrl);

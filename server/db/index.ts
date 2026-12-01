@@ -7,10 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Artifact, Contact, Memory, Message, Poll, Room, SessionLog, Trip, User } from '../../shared/types';
-import type { TimelineEntry, BrainLink, BrainPage } from '../../shared/memoryBrain';
+import { linkScope, type TimelineEntry, type BrainLink, type BrainPage } from '../../shared/memoryBrain';
 import type { Reminder } from '../tools/types';
 import { BrainStore, evidenceParams } from '../memory/store';
-import { DOC_TABLES, migrate, type DocTable } from './schema';
+import { DOC_TABLES, migrate, secure, type DocTable } from './schema';
 import { openSql, type Sql } from './sql';
 import { WriteQueue } from './queue';
 import { int, json, str, ts } from './cols';
@@ -154,6 +154,15 @@ export interface Db {
   kv: KV;
   /** the memory brain's pages, evidence and links */
   brain: BrainStore;
+  /**
+   * Everything the family may know, read through the family_* views as the tachi_family role (ARCHITECTURE §6): their
+   * brain pages are compiled from this and nothing else. Cached until one of the tables behind it changes.
+   */
+  kinRows(): Promise<KinRows>;
+  /** who deleted or forgot what (ids and counts only) */
+  audit: { add(e: { actor: string; action: string; target: string; counts?: Record<string, number> }): void; list(limit?: number): Promise<AuditRow[]> };
+  /** how privacy is enforced in this database: roles (family role can only read the views) or RLS only */
+  guard: { roles: boolean; rls: true };
   /** embedding vectors of memories and brain pages (meaning search) */
   vectors: VectorRepo;
   /** everything queued so far is durable in Postgres */
@@ -163,6 +172,15 @@ export interface Db {
   wipe(): void;
   close(): Promise<void>;
 }
+
+export interface KinRows {
+  pages: { slug: string; type: string; title: string; mergedInto?: string; memoryId?: string; narrative?: unknown; createdAt?: string; updatedAt?: string }[];
+  evidence: TimelineEntry[];
+  links: BrainLink[];
+  memories: Memory[];
+}
+export interface AuditRow { id: number; at: string; actor: string; action: string; target: string; counts: Record<string, number> }
+const KIN_TABLES = ['memories', 'kv', 'brain_pages', 'brain_evidence', 'brain_links'] as const;
 
 export interface OpenDbOptions {
   /** production Postgres; default process.env.DATABASE_URL. Without it, PGLite under <dataDir>/pg */
@@ -177,6 +195,8 @@ export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise
   const sql = await openSql(url ? { url } : { dir: path.join(dataDir, 'pg') });
   await migrate(sql);
   const household = opts.household ?? (process.env.TACHI_HOUSEHOLD_ID?.trim() || 'default');
+  // from here on this session only sees its household's rows (RLS) and runs as tachi_app where the roles exist
+  const guard = await sql.bind(household, await secure(sql));
   if (!(await sql.lockHousehold(household))) {
     await sql.close();
     throw new Error(`household "${household}" is owned by another Tachi process (Postgres advisory lock)`);
@@ -205,12 +225,40 @@ export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise
       .map(r => ({ ...r.data, id: Number(r.id) })),
   });
 
-  const vectors = new VectorRepo(q, household, (await sql.query<{ kind: VectorKind; owner_id: string; model: string; dims: number; content_hash: string; scale: number; vec: Uint8Array }>(
-    'select kind, owner_id, model, dims, content_hash, scale, vec from embeddings where household_id = $1', [household]))
-    .map(r => ({ kind: r.kind, ownerId: r.owner_id, model: r.model, dims: Number(r.dims), hash: r.content_hash, scale: Number(r.scale), vec: int8From(r.vec) })));
+  const vectors = new VectorRepo(q, household, (await sql.query<{ kind: VectorKind; owner_id: string; model: string; dims: number; content_hash: string; scale: number; vec: Uint8Array; scope: string }>(
+    'select kind, owner_id, model, dims, content_hash, scale, vec, scope from embeddings where household_id = $1', [household]))
+    .map(r => ({ kind: r.kind, ownerId: r.owner_id, model: r.model, dims: Number(r.dims), hash: r.content_hash, scale: Number(r.scale), vec: int8From(r.vec), scope: r.scope })));
+
+  let kinCache: { v: number; rows: KinRows } | undefined;
+  const kinRows = async (): Promise<KinRows> => {
+    const v = q.version(KIN_TABLES);
+    if (kinCache?.v === v) return kinCache.rows;
+    await Promise.race([q.flush(), new Promise(r => setTimeout(r, 3000))]); // what the family reads is what is committed
+    const rows = await sql.familyRead(async tx => ({
+      pages: (await tx.query<{ slug: string; type: string; title: string; merged_into: string | null; memory_id: string | null; narrative: unknown; created_at: string | null; updated_at: string | null }>(
+        'select slug, type, title, merged_into, memory_id, narrative, created_at, updated_at from family_pages')).map(r => ({
+        slug: r.slug, type: r.type, title: r.title, ...(r.merged_into ? { mergedInto: r.merged_into } : {}), ...(r.memory_id ? { memoryId: r.memory_id } : {}),
+        ...(r.narrative ? { narrative: r.narrative } : {}), createdAt: r.created_at ?? undefined, updatedAt: r.updated_at ?? undefined,
+      })),
+      evidence: (await tx.query<{ id: string | number; data: TimelineEntry }>('select id, data from family_evidence order by id')).map(r => ({ ...r.data, id: Number(r.id) })),
+      links: (await tx.query<{ data: BrainLink }>('select data from family_links order by id')).map(r => r.data),
+      memories: (await tx.query<{ data: Memory }>('select data from family_memories')).map(r => r.data),
+    }));
+    kinCache = { v, rows };
+    return rows;
+  };
+  const audit: Db['audit'] = {
+    add: e => q.push('insert into audit_log (household_id, actor, action, target, counts) values ($1, $2, $3, $4, $5::jsonb)', [household, e.actor, e.action, e.target, json(e.counts ?? {})]),
+    list: async (limit = 100) => {
+      await q.flush();
+      return (await sql.query<{ id: string | number; at: string | Date; actor: string; action: string; target: string; counts: Record<string, number> }>(
+        'select id, at, actor, action, target, counts from audit_log where household_id = $1 order by id desc limit $2', [household, limit]))
+        .map(r => ({ id: Number(r.id), at: new Date(r.at).toISOString(), actor: r.actor, action: r.action, target: r.target, counts: r.counts }));
+    },
+  };
 
   const db: Db = {
-    household, sql,
+    household, sql, kinRows, audit, guard: { roles: guard.roles, rls: true },
     users: docs.users as unknown as Doc<User>,
     contacts: docs.contacts as unknown as Doc<Contact>,
     rooms: docs.rooms as unknown as Doc<Room>,
@@ -251,6 +299,7 @@ async function importLegacySqlite(sql: Sql, household: string, dataDir: string):
   const old = new Database(file, { readonly: true, fileMustExist: true });
   const tables = new Set((old.prepare("select name from sqlite_master where type = 'table'").all() as { name: string }[]).map(r => r.name));
   let n = 0;
+  const memoryIds = new Set(tables.has('memories') ? (old.prepare('select id from memories').all() as { id: string }[]).map(r => r.id) : []);
   await sql.transaction(async tx => {
     let s = 0;
     for (const t of DOC_TABLES) {
@@ -283,13 +332,14 @@ async function importLegacySqlite(sql: Sql, household: string, dataDir: string):
     }
     if (tables.has('mb_timeline')) for (const r of old.prepare('select id, data from mb_timeline order by id').all() as { id: number; data: string }[]) {
       const e = { ...(JSON.parse(r.data) as TimelineEntry), id: r.id };
-      await tx.query(`insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data)
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb) on conflict do nothing`, evidenceParams(household, e)); n++;
+      await tx.query(`insert into brain_evidence (household_id, id, page_slug, told_at, source_type, source_id, claim_key, claim_value, life_year, memory_id, corrects, data, scope)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13) on conflict do nothing`, evidenceParams(household, e)); n++;
     }
     if (tables.has('mb_links')) for (const r of old.prepare('select id, data from mb_links order by id').all() as { id: number; data: string }[]) {
       const l = JSON.parse(r.data) as BrainLink;
-      await tx.query('insert into brain_links (household_id, id, from_slug, to_slug, type, source, data) values ($1, $2, $3, $4, $5, $6, $7::jsonb) on conflict do nothing',
-        [household, r.id, l.from, l.to, l.type, str(l.source), json(l)]); n++;
+      const scope = linkScope(l.source, id => memoryIds.has(id));
+      await tx.query('insert into brain_links (household_id, id, from_slug, to_slug, type, source, data, scope) values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) on conflict do nothing',
+        [household, r.id, l.from, l.to, l.type, str(l.source), json({ ...l, scope }), scope]); n++;
     }
     await tx.query('insert into kv (household_id, key, data) values ($1, $2, $3::jsonb) on conflict (household_id, key) do update set data = excluded.data',
       [household, 'legacy-sqlite-imported', json({ at: new Date().toISOString(), rows: n, file: 'tachi.db' })]);

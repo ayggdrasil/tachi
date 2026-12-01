@@ -234,6 +234,8 @@ export interface ReportSession {
   summary: string;              // public summary, or '비공개 대화예요' when private
   category: PrivacyCategory;
   isPrivate: boolean;
+  /** the memory this row was about (shared rows only; a masked row never names it) — deleting the memory removes the row */
+  memoryId?: ID;
 }
 
 export interface ArtifactRefPayload { type: 'artifact'; artifactId: ID }
@@ -560,6 +562,8 @@ export interface ClientToServerEvents {
   'demo:followups': () => void;                                // director: run the to-do follow-up scheduler now
   'privacy:set': (p: { category: PrivacyCategory; visibility: Visibility }) => void;
   'memory:visibility': (p: { memoryId: ID; visibility: Visibility }) => void;
+  /** delete a saved memory for real (her, or the Director) */
+  'memory:delete': (p: { memoryId: ID }, ack: (r: { ok: true } | { error: string }) => void) => void;
   'model:set': (p: { key: ModelKey }) => void;
   /** Director only: hand the server an LLM API key at runtime. Tested first; kept in memory, or also in the server's .env with remember. Empty key clears it. */
   'model:apikey': (p: { provider: 'gemini' | 'anthropic' | 'openai'; key: string; remember?: boolean }, ack: (r: ApiKeyResult) => void) => void;
@@ -588,6 +592,10 @@ export interface ServerToClientEvents {
   'user:upsert': (u: User) => void;
   'contact:upsert': (c: Contact) => void;
   'memory:upsert': (m: Memory) => void;
+  /** a memory was deleted (for real): drop it */
+  'memory:remove': (p: { memoryId: ID }) => void;
+  /** the whole graph for this viewer (after a deletion; deltas only ever add) */
+  'graph:replace': (d: GraphDelta) => void;
   'graph:delta': (d: GraphDelta) => void;
   'artifact:upsert': (a: Artifact) => void;
   'poll:upsert': (p: Poll) => void;

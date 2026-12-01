@@ -6,7 +6,7 @@ import { usersFor } from '../../shared/constants';
 import type { Locale, Memory } from '../../shared/types';
 import { BrainStore } from './store';
 import { WriteQueue } from '../db/queue';
-import type { Sql } from '../db/sql';
+import { nullSql, type Sql } from '../db/sql';
 import { MemoryBrain, type BrainHost } from './index';
 import { detectSignals } from './signals';
 import { josa, mt } from './text';
@@ -17,7 +17,7 @@ const KO_MEMS = (): Memory[] => [
   { id: 'mem-graduation-1999', ownerId: 'mom', status: 'saved', title: '1999년 겨울, 지은이 대학 졸업식', story: '1999년 겨울, 신촌에서 지은이의 대학 졸업식이 있었다. 끝나고 수박 화채를 먹었다.', summary: '학사모를 쓴 딸에게 꽃다발을 안겨 준 겨울날.', year: 1999, era: '1990년대', season: '겨울', place: '서울 신촌', placeId: 'seoul-sinchon', people: [{ name: '김지은', relation: '딸' }, { name: '박영수', relation: '남편' }], event: '졸업식', emotions: ['뿌듯함'], tags: ['꽃다발', '수박'], visibility: 'family', createdAt: '2026-11-20T06:20:00Z' },
 ];
 
-const SINK: Sql = { kind: 'pglite', query: async () => [], exec: async () => undefined, transaction: async fn => fn({ query: async () => [] }), lockHousehold: async () => true, close: async () => undefined };
+const SINK: Sql = nullSql();
 
 function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
   const users = usersFor(locale);
@@ -53,7 +53,9 @@ function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
   };
   const tick = (ms: number) => { clock = new Date(clock.getTime() + ms); };
   const md = (slug: string, viewer = 'mom') => brain.view(slug, viewer)?.markdown ?? '';
-  return { brain, mems, say, hear, tick, md, changes, done: () => undefined };
+  /** a family member's view: their projection, built only from what the family may see */
+  const mdAs = async (slug: string, viewer: string) => (await brain.viewAs(slug, viewer))?.markdown ?? '';
+  return { brain, mems, say, hear, tick, md, mdAs, changes, done: () => undefined };
 }
 
 test('signal detector: facts, episodes, corrections, names; health and small talk are never evidence', () => {
@@ -203,35 +205,37 @@ test('one gentle question at a time: her answer fills the gap; no nagging', () =
   h.done();
 });
 
-test('privacy: family see a projection compiled from shared memories only; others see nothing', () => {
+test('privacy: family see a projection compiled from shared memories only; others see nothing', async () => {
   const h = harness();
   h.brain.rebuild();
   h.say('우리 영감은 경주 사람이었어');
   h.say('순덕이가 그때 김밥을 싸 왔어');
   h.say('영감은 수박을 참 좋아했어');
   h.brain.dream(); // the topic page 수박 now also holds the shared Haeundae memory, so the family may see the page …
-  const kinView = h.brain.view('people/박영수', 'jieun')!;
+  const kinView = (await h.brain.viewAs('people/박영수', 'jieun'))!;
   assert.ok(!kinView.links.out.some(l => l.to === 'topics/수박'), '… but not the link she made in conversation (he loved watermelon)');
   assert.ok(h.brain.view('people/박영수', 'mom')!.links.out.some(l => l.to === 'topics/수박'));
-  const kin = h.md('people/박영수', 'jieun');
+  const kin = await h.mdAs('people/박영수', 'jieun');
   assert.match(kin, /> 박영수 — 어머님의 남편\. 기억 2개에 나와요\./, 'the private wedding does not count');
   assert.ok(!/경주|영감|명동성당|aliases/.test(kin), 'nothing from her private conversation or private memories');
-  assert.equal(h.brain.view('people/박영수', 'jieun')?.projected, true);
-  assert.equal(h.brain.view('memories/mem-wedding-1976', 'jieun'), null);
-  const rows = h.brain.index('jieun')!.rows.map(r => r.slug);
+  assert.equal((await h.brain.viewAs('people/박영수', 'jieun'))?.projected, true);
+  assert.equal(h.brain.view('people/박영수', 'jieun'), null, 'the synchronous (full-brain) view never answers a family member');
+  assert.equal(await h.brain.viewAs('memories/mem-wedding-1976', 'jieun'), null);
+  const rows = (await h.brain.indexAs('jieun'))!.rows.map(r => r.slug);
   assert.ok(!rows.includes('memories/mem-wedding-1976') && !rows.includes('people/순덕') && !rows.includes('places/gyeongju'));
   assert.ok(rows.includes('memories/mem-haeundae-1988') && rows.includes('self/me'));
-  assert.ok(!/명동성당|수박을 제일|사는 곳: 서울 마포/.test(h.md('self/me', 'jieun')) || !/명동성당/.test(h.md('self/me', 'jieun')));
-  assert.equal(h.brain.index('stranger'), null);
-  assert.equal(h.brain.view('self/me', 'stranger'), null);
-  assert.deepEqual(h.brain.visibleSlugs('kin', ['people/순덕', 'people/박영수']), ['people/박영수']);
+  const selfKin = await h.mdAs('self/me', 'jieun');
+  assert.ok(selfKin.length > 0 && !/명동성당/.test(selfKin), 'her page for the family: no private memory');
+  assert.equal(await h.brain.indexAs('stranger'), null);
+  assert.equal(await h.brain.viewAs('self/me', 'stranger'), null);
+  assert.deepEqual(await h.brain.visibleSlugsAs('kin', ['people/순덕', 'people/박영수']), ['people/박영수']);
   const before = h.brain.store.counts().entries;
   h.say('혈압이 140에 90이야. 약은 먹었어');
   assert.equal(h.brain.store.counts().entries, before, 'health never enters the memory brain');
   h.done();
 });
 
-test('dream cycle: merges a given-name page, adds missed cross-references, recurring topics, writes a report page', () => {
+test('dream cycle: merges a given-name page, adds missed cross-references, recurring topics, writes a report page', async () => {
   const mems = KO_MEMS();
   const h = harness('ko', mems);
   h.brain.rebuild();
@@ -249,7 +253,7 @@ test('dream cycle: merges a given-name page, adds missed cross-references, recur
   assert.match(h.md('topics/수박'), /> 수박 — 여러 기억에 나오는 이야깃거리 \(2개\)\./);
   assert.equal(r.slug, 'sources/maintenance-2026-11-26');
   assert.match(h.md(r.slug), /## 정리한 내용\n\n- \[정순 → 김정순 \(이름이 같아요\)\]\(people\/김정순\)/);
-  assert.equal(h.brain.view(r.slug, 'jieun'), null, 'maintenance reports are for her and the Director');
+  assert.equal(await h.brain.viewAs(r.slug, 'jieun'), null, 'maintenance reports are for her and the Director');
   assert.ok(h.changes.some(c => c.why === 'dream'));
   h.done();
 });
@@ -268,7 +272,7 @@ test('English: the same structure in the default product language', () => {
   h.done();
 });
 
-test('mixed-case memory ids (uid) resolve: page links, focus, visibility pushes', () => {
+test('mixed-case memory ids (uid) resolve: page links, focus, visibility pushes', async () => {
   const mems = KO_MEMS();
   const h = harness('ko', mems);
   h.brain.rebuild();
@@ -278,7 +282,7 @@ test('mixed-case memory ids (uid) resolve: page links, focus, visibility pushes'
   const line = h.brain.view('people/박영수', 'mom')!.page.compiled.flatMap(s => s.lines).find(l => l.text.startsWith('1984년 봄'));
   assert.equal(line?.ref, 'memories/mem-abc12xyz');
   assert.ok(h.brain.view(line!.ref!, 'mom'), 'the link opens the page');
-  assert.ok(h.brain.view(line!.ref!, 'jieun'), 'shared: the family can open it too');
+  assert.ok(await h.brain.viewAs(line!.ref!, 'jieun'), 'shared: the family can open it too');
   h.changes.length = 0;
   h.brain.notifyAround('memories/mem-abc12xyz', 'visibility');
   assert.ok(h.changes.some(c => c.why === 'visibility' && c.slugs.includes('people/박영수')));

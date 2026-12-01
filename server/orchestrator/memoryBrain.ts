@@ -42,6 +42,7 @@ export function createMemoryBrain(): MemoryBrain {
     memory: id => ctx.db.memories.get(id),
     viewerLevel: v => (seesAll(v) ? 'all' : viewerIsKin(v) ? 'kin' : 'none'),
     sharedWithFamily: memoryVisibleToFamily,
+    kinRows: () => ctx.db.kinRows(),
     seniorMessages: () => ctx.db.messages.byRoom(SENIOR_ROOM_ID, 5000)
       .filter(m => m.senderId === SENIOR_ID && !m.deleted && typeof m.text === 'string' && m.text.trim())
       .map(m => ({ id: m.id, text: m.text!, createdAt: m.createdAt })),
@@ -53,13 +54,15 @@ export function createMemoryBrain(): MemoryBrain {
 function pushUpdate(slugs: string[], why: string): void {
   if (!ctx.io || isStale() || ctx.resetting) return;
   const brain = ctx.memory;
-  let kin: string[] | null = null;
+  let kin: Promise<string[]> | null = null;
+  const gen = ctx.gen;
   forViewers((s, v) => {
     if (seesAll(v)) { s.emit('brain:update', { slugs, why }); return; }
     // her conversation never changes what the family can see (chat evidence is not in their projection): no push, no timing signal
     if (!viewerIsKin(v) || why === 'chat' || why === 'narrative-own') return;
-    const mine = kin ?? (kin = brain.visibleSlugs('kin', slugs));
-    if (mine.length) s.emit('brain:update', { slugs: mine, why });
+    // which of these the family can see is decided by their projection (the family_* views), not by this process
+    kin ??= brain.visibleSlugsAs('kin', slugs);
+    void kin.then(mine => { if (mine.length && ctx.gen === gen) s.emit('brain:update', { slugs: mine, why }); }).catch(e => warn('family push failed:', e));
   });
 }
 
@@ -136,8 +139,8 @@ export async function runNarratives(o: { drain?: boolean } = {}): Promise<void> 
     if (!ctx.memory || !ctx.brain.memoryJson) return;
     const t = Date.now();
     const want = (l: 'all' | 'kin') => [...work].filter(([, v]) => v.has(l)).map(([s]) => s);
-    const due = ctx.memory.narrativeDue(want('all'), 'all');
-    const kinDue = new Set(ctx.memory.narrativeDue(want('kin'), 'kin'));
+    const due = ctx.memory.narrativeDue(want('all'));
+    const kinDue = new Set(await ctx.memory.narrativeDueAs(want('kin'), 'kin'));
     const ready = [...new Set([...due, ...kinDue])].filter(s => o.drain || t - (lastNarrated.get(s) ?? 0) >= NARRATE_COOLDOWN_MS);
     const now = o.drain ? ready : ready.slice(0, NARRATE_BATCH);
     for (const [s, levels] of work) if (!now.includes(s) && (due.includes(s) || kinDue.has(s))) narrateDirty.set(s, levels); // later
@@ -145,7 +148,7 @@ export async function runNarratives(o: { drain?: boolean } = {}): Promise<void> 
       lastNarrated.set(slug, Date.now());
       for (const level of ['all', 'kin'] as const) {
         if (level === 'all' ? !due.includes(slug) : !kinDue.has(slug)) continue;
-        const input = ctx.memory.narrativeInput(slug, level);
+        const input = await ctx.memory.narrativeInputAs(slug, level);
         if (!input) continue;
         const res = await ctx.brain.memoryJson('memoryNarrative', narrativePrompt(input, getLocale()), { maxTokens: 500, timeoutMs: 15_000 });
         if (res.source !== 'llm' || ctx.gen !== gen || ctx.resetting) return;

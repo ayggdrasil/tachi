@@ -11,6 +11,7 @@ import type {
   BrainLink, BrainLinkType, BrainPage, PageNarrative, BrainPageRow, BrainPageType, BrainPageView, BrainStats, DreamReport, EvidenceSource,
   LifeTime, OpenThread, TimelineEntry,
 } from '../../shared/memoryBrain';
+import { linkScope } from '../../shared/memoryBrain';
 import type { ID, Locale, Memory, User } from '../../shared/types';
 import { BrainStore } from './store';
 import { detectSignals, type EntityMention, type Signal } from './signals';
@@ -21,6 +22,7 @@ import type { FamilyPersonFact } from '../brain/contract';
 import { compilePage, mergeThreads, shownValue, type CompileEnv } from './compile';
 import type { ExtractedItem } from './extract';
 import { narrativeShown, type NarrativeInput } from './narrative';
+import { KinBrain, kinRowsFromStore, type KinRows } from './kin';
 import { renderMarkdown } from './render';
 import { mt, relationOf, type MKey } from './text';
 
@@ -37,6 +39,8 @@ export interface BrainHost {
   viewerLevel(viewerId: ID): ViewerLevel;
   /** kin viewers: is this saved memory shared with the family right now? */
   sharedWithFamily(m: Memory): boolean;
+  /** the family's projection rows from the database (family_* views as the tachi_family role); absent → computed in memory */
+  kinRows?(): Promise<KinRows>;
   /** her address book: names the detector should recognise before anyone has a page */
   contacts?(): { name: string; relation?: string }[];
   /** her past messages in the Tachi room, oldest first (replayed on rebuild) */
@@ -48,6 +52,7 @@ export interface BrainHost {
 export interface MemoryPatch { memoryId: string; patch: Partial<Pick<Memory, 'year' | 'era' | 'season' | 'place'>>; kind: 'correction' | 'answer' }
 export interface IngestResult { signal: Signal['kind']; touched: string[]; patch?: MemoryPatch; resolved?: string; /** what the rules found (names, 'subject|key'): the LLM pass never repeats it */ found?: string[] }
 export interface BrainContext { lines: string[]; terms: string[]; thread?: OpenThread }
+export interface ForgetResult { entries: number; links: number; pages: number; aliases: number; touched: string[]; deleted: string[] }
 
 const FOCUS_MS = 20 * 60_000;
 /** page types that get a narrative */
@@ -124,7 +129,7 @@ export class MemoryBrain {
     const a = this.canonical(from)?.slug ?? from;
     const b = this.canonical(to)?.slug ?? to;
     if (a === b) return false;
-    return this.store.link({ from: a, to: b, type, context, source, at });
+    return this.store.link({ from: a, to: b, type, context, source, at, scope: linkScope(source, id => !!this.host.memory(id)) });
   }
 
   private mergedFrom(slug: string): string[] {
@@ -308,7 +313,7 @@ export class MemoryBrain {
           pg = this.canonical(pg.slug);
         }
         // remember what she calls them ('영감', '그이') — the explorer shows it and the resolver uses it
-        if (pg && m.surface !== pg.title && !pg.aliases.includes(m.surface) && m.surface.length >= 2 && !/^[a-z]+$/.test(m.surface)) { pg.aliases.push(m.surface); this.store.putPage(pg); }
+        if (pg && m.surface !== pg.title && !pg.aliases.includes(m.surface) && m.surface.length >= 2 && !/^[a-z]+$/.test(m.surface)) { pg.aliases.push(m.surface); pg.aliasFrom = { ...pg.aliasFrom, [m.surface]: i.msgId }; this.store.putPage(pg); }
       } else if (m.type === 'place') pg = this.ensure('place', placeKey(m.name), m.name, at);
       else if (m.type === 'era') pg = this.ensure('era', m.name, m.name, at);
       else if (m.type === 'event') pg = this.ensure('event', m.name, m.name, at);
@@ -394,7 +399,8 @@ export class MemoryBrain {
 
   // ── compile ───────────────────────────────────────────────────────────────
 
-  private env(level: 'all' | 'kin'): Env {
+  /** Her (and the Director's) view of the whole brain. The family never gets an Env from here: see kin(). */
+  private env(_level: 'all' = 'all'): Env {
     const all = this.store.pages();
     const bySlug = new Map(all.map(p => [p.slug, p]));
     const canon = (slug: string): BrainPage | undefined => {
@@ -406,10 +412,9 @@ export class MemoryBrain {
     for (const p of all) if (p.mergedInto) { const c = canon(p.slug); if (c) mergedFrom.set(c.slug, [...(mergedFrom.get(c.slug) ?? []), p.slug]); }
     const memOk = (id: string) => {
       const m = this.host.memory(id);
-      if (!m || m.status !== 'saved') return undefined;
-      return level === 'kin' && !this.host.sharedWithFamily(m) ? undefined : m;
+      return m && m.status === 'saved' ? m : undefined;
     };
-    const entryOk = (e: TimelineEntry) => (e.memoryId ? !!memOk(e.memoryId) : level === 'all' || e.source.kind === 'seed' || e.source.kind === 'family');
+    const entryOk = (e: TimelineEntry) => (e.memoryId ? !!memOk(e.memoryId) : true);
     const entryCache = new Map<string, TimelineEntry[]>();
     const entries = (slug: string) => {
       let es = entryCache.get(slug);
@@ -424,8 +429,8 @@ export class MemoryBrain {
       if (v === undefined) {
         v = p.type === 'memory' ? !!(p.memoryId && memOk(p.memoryId))
           : p.type === 'self' ? true
-          : p.type === 'source' ? level === 'all'
-          : level === 'all' || entries(p.slug).length > 0;
+          : p.type === 'source' ? true
+          : true;
         visCache.set(p.slug, v);
       }
       return v;
@@ -434,7 +439,7 @@ export class MemoryBrain {
     const inn = new Map<string, BrainLink[]>();
     const seen = new Set<string>();
     for (const l of this.store.allLinks()) {
-      if (level === 'kin' && (l.source.startsWith('chat:') || (this.host.memory(l.source) && !memOk(l.source)))) continue;
+      if (this.host.memory(l.source) && !memOk(l.source)) continue;
       const a = canon(l.from)?.slug;
       const b = canon(l.to)?.slug;
       if (!a || !b || (a === b && l.type !== 'supersedes')) continue;
@@ -455,7 +460,7 @@ export class MemoryBrain {
       linksOut: slug => out.get(canon(slug)?.slug ?? slug) ?? [],
       linksIn: slug => inn.get(canon(slug)?.slug ?? slug) ?? [],
       pages: () => live.filter(p => visible(p.slug)),
-      openThreads: () => (level === 'all' ? live.flatMap(p => p.threads) : []),
+      openThreads: () => live.flatMap(p => p.threads),
     };
   }
 
@@ -531,26 +536,94 @@ export class MemoryBrain {
   /** Is any page waiting to be rewritten? */
   get unsettled(): boolean { return this.pending.size > 0; }
 
+  // ── forgetting (ARCHITECTURE §6: deletion is real, and what was derived from it goes too) ──
+
+  /** A saved memory was deleted (its record first): every piece of evidence, link and page that came from it. */
+  forgetMemory(memoryId: string): ForgetResult {
+    const page = this.canonical(memorySlug(memoryId))?.slug ?? memorySlug(memoryId);
+    const scope = `memory:${memoryId}`;
+    return this.forgetWhere(e => e.scope === scope || e.memoryId === memoryId || e.slug === page,
+      l => l.scope === scope || l.source === memoryId || l.from === page || l.to === page, 'memory', [page]);
+  }
+
+  /** '그 얘기는 잊어줘': what one of her messages taught the brain (rules and LLM alike), including names she used. */
+  forgetMessage(msgId: string): ForgetResult {
+    let aliases = 0;
+    for (const p of this.store.pages()) {
+      const taught = Object.entries(p.aliasFrom ?? {}).filter(([, m]) => m === msgId).map(([a]) => a);
+      if (!taught.length) continue;
+      const aliasFrom = Object.fromEntries(Object.entries(p.aliasFrom ?? {}).filter(([, m]) => m !== msgId));
+      this.store.putPage({ ...p, aliases: p.aliases.filter(a => !taught.includes(a)), aliasFrom });
+      aliases += taught.length;
+    }
+    const r = this.forgetWhere(e => e.source.kind === 'chat' && e.source.ref === msgId, l => l.source === `chat:${msgId}`, 'chat');
+    return { ...r, aliases };
+  }
+
+  private forgetWhere(entry: (e: TimelineEntry) => boolean, link: (l: BrainLink) => boolean, why: string, alsoDelete: string[] = []): ForgetResult {
+    this.settle();
+    const r = this.store.forget({ entry, link });
+    const gone = new Set(r.entries.map(e => e.id));
+    const touched = new Set([...r.entries.map(e => e.slug), ...r.links.flatMap(l => [l.from, l.to]), ...alsoDelete].map(s => this.canonical(s)?.slug ?? s));
+    const deleted: string[] = [];
+    // a page with no evidence left knows nothing: it goes, with whatever links still point at it (her own page stays)
+    for (const slug of touched) {
+      const p = this.store.page(slug);
+      if (!p || p.type === 'self') continue;
+      if (this.store.timeline([slug, ...this.mergedFrom(slug)]).length) continue;
+      const rest = this.store.forget({ link: l => l.from === slug || l.to === slug });
+      for (const l of rest.links) touched.add(l.from === slug ? l.to : l.from);
+      for (const m of this.mergedFrom(slug)) this.store.deletePage(m);
+      if (this.store.deletePage(slug)) deleted.push(slug);
+    }
+    // what survives: tellings that cited the deleted evidence lose those sentences; a relation nothing supports any more goes
+    const users = this.host.users();
+    const memories = this.host.memories().filter(m => m.status === 'saved');
+    const clean = (n?: PageNarrative) => {
+      if (!n) return n;
+      const s = n.sentences.filter(x => !x.cites.some(c => gone.has(c)));
+      return s.length ? { ...n, sentences: s } : undefined;
+    };
+    for (const slug of touched) {
+      const p = this.store.page(slug);
+      if (!p) continue;
+      let next: BrainPage = { ...p, narrative: clean(p.narrative), narrativeKin: clean(p.narrativeKin) };
+      if (p.type === 'person' && p.relation) {
+        const supported = this.store.timeline([slug, ...this.mergedFrom(slug)]).some(e => e.claim?.key === 'relation' && (relationOf(e.claim.value) ?? e.claim.value) === p.relation)
+          || memories.some(m => m.people.some(x => x.name === p.title && (relationOf(x.relation ?? '') ?? x.relation) === p.relation))
+          || users.some(u => u.name === p.title && (relationOf(u.relation ?? '') ?? u.relation) === p.relation);
+        if (!supported) { const { relation: _r, ...rest } = next; next = rest; }
+      }
+      if (JSON.stringify(next) !== JSON.stringify(p)) this.store.putPage(next);
+    }
+    if (this.focus && deleted.includes(this.canonical(this.focus.slug)?.slug ?? this.focus.slug)) this.focus = undefined;
+    const alive = [...touched].filter(s => !deleted.includes(s));
+    if (alive.length) this.commit(alive, why);
+    this.settle();
+    try { if (deleted.length) this.host.onChange?.(deleted, why); } catch { /* ignore */ }
+    return { entries: r.entries.length, links: r.links.length, pages: deleted.length, aliases: 0, touched: alive, deleted };
+  }
+
   // ── narratives (the LLM's short telling, written after the reply; see narrative.ts) ──
 
   /** What a narrative for this page may be written from, for this audience (undefined: not visible / too little yet). */
-  narrativeInput(slug: string, level: 'all' | 'kin'): NarrativeInput | undefined {
+  narrativeInput(slug: string): NarrativeInput | undefined {
     this.settle();
-    const env = this.env(level);
+    const env = this.env();
     const page = env.page(slug);
     if (!page || !NARRATED.has(page.type)) return undefined;
     const entries = env.entries(page.slug);
     if (entries.length < 2) return undefined;
-    return { page: { slug: page.slug, type: page.type, title: page.title, relation: page.relation }, entries, level, seniorName: this.host.senior().name };
+    return { page: { slug: page.slug, type: page.type, title: page.title, relation: page.relation }, entries, level: 'all', seniorName: this.host.senior().name };
   }
 
   /** Which of these pages need a (new) telling for this audience: none yet, or evidence newer than the last one. */
-  narrativeDue(slugs: string[], level: 'all' | 'kin'): string[] {
+  narrativeDue(slugs: string[]): string[] {
     const out = new Set<string>();
     for (const s of slugs) {
-      const i = this.narrativeInput(s, level);
+      const i = this.narrativeInput(s);
       if (!i) continue;
-      const have = level === 'all' ? this.store.page(i.page.slug)?.narrative : this.store.page(i.page.slug)?.narrativeKin;
+      const have = this.store.page(i.page.slug)?.narrative;
       const newest = i.entries.at(-1)!.id;
       if (!have || have.basedOn < newest) out.add(i.page.slug);
     }
@@ -689,8 +762,8 @@ export class MemoryBrain {
    * People a family member's question is about, as that family member may see them (kin projection): '아빠' from her
    * daughter is her husband. Summary, shared memories and family facts only — never her conversation.
    */
-  peopleFor(text: string, o: { askerRelation?: string; level?: 'kin' | 'all' } = {}): FamilyPersonFact[] {
-    const env = this.env(o.level ?? 'kin');
+  peopleFor(text: string, o: { askerRelation?: string } = {}): FamilyPersonFact[] {
+    const env = this.env();
     const found = new Map<string, BrainPage>();
     for (const p of this.pagesFor(text)) if (p.type === 'person') found.set(p.slug, p);
     const rel = relationFromAsker(text, o.askerRelation);
@@ -759,9 +832,10 @@ export class MemoryBrain {
 
   // ── views (privacy projection) ────────────────────────────────────────────
 
-  stats(level: 'all' | 'kin' = 'all'): BrainStats {
+  stats(): BrainStats {
     this.settle();
-    const env = this.env(level);
+    const level = 'all' as const;
+    const env = this.env();
     const pages = env.pages();
     const counts = { self: 0, person: 0, place: 0, era: 0, event: 0, memory: 0, topic: 0, source: 0 } as BrainStats['pages'];
     for (const p of pages) counts[p.type]++;
@@ -778,47 +852,65 @@ export class MemoryBrain {
 
   index(viewerId: ID): { rows: BrainPageRow[]; stats: BrainStats } | null {
     this.settle();
-    const level = this.host.viewerLevel(viewerId);
-    if (level === 'none') return null;
-    const env = this.env(level);
-    const rows = env.pages().map(p => {
-      const c = level === 'all' ? p : { ...p, ...compilePage({ ...p, aliases: [] }, env) };
-      return { slug: p.slug, type: p.type, title: p.title, summary: c.summary, entryCount: env.entries(p.slug).length, threads: level === 'all' ? p.threads.length : 0, updatedAt: p.updatedAt, relation: p.relation };
-    });
-    return { rows, stats: this.stats(level) };
+    if (this.host.viewerLevel(viewerId) !== 'all') return null; // the family: indexAs() → kin()
+    const env = this.env();
+    const rows = env.pages().map(p => ({ slug: p.slug, type: p.type, title: p.title, summary: p.summary, entryCount: env.entries(p.slug).length, threads: p.threads.length, updatedAt: p.updatedAt, relation: p.relation }));
+    return { rows, stats: this.stats() };
   }
 
   /** One page as this viewer may see it. Family views are compiled on the fly from family-visible evidence only. */
   view(slug: string, viewerId: ID): BrainPageView | null {
     this.settle();
-    const level = this.host.viewerLevel(viewerId);
-    if (level === 'none') return null;
-    const env = this.env(level);
+    if (this.host.viewerLevel(viewerId) !== 'all') return null; // the family: viewAs() → kin()
+    const env = this.env();
     const base = env.page(slug);
     if (!base) return null;
-    let page: BrainPage = base;
-    if (level === 'kin') {
-      const c = compilePage({ ...base, aliases: [] }, env);
-      // what she calls people in private conversation stays private: no aliases in a family view
-      page = { ...base, aliases: [], summary: c.summary, compiled: c.compiled, threads: mergeThreads(base.threads, c.threads, this.nowIso()), entryCount: env.entries(base.slug).length };
-    }
-    const timeline = env.entries(page.slug);
-    // each audience gets ITS telling (family: written from family-visible evidence only), hidden after a newer correction
-    const { narrative: own, narrativeKin: fam, ...rest } = page;
-    const told = narrativeShown(level === 'kin' ? fam : own, timeline);
-    page = { ...rest, ...(told ? { narrative: told } : {}) };
+    const timeline = env.entries(base.slug);
+    // her telling (hidden after a newer correction); the family's telling never leaves this object
+    const { narrative: own, narrativeKin: _fam, ...rest } = base;
+    const told = narrativeShown(own, timeline);
+    const page: BrainPage = { ...rest, ...(told ? { narrative: told } : {}) };
     const titled = (l: BrainLink, other: string) => ({ ...l, title: env.canon(other)?.title ?? other });
     const links = {
       out: env.linksOut(page.slug).map(l => titled(l, l.to)),
       in: env.linksIn(page.slug).map(l => titled(l, l.from)),
     };
-    return { page, timeline, links, markdown: renderMarkdown(page, timeline, links, { locale: this.L }), projected: level === 'kin' };
+    return { page, timeline, links, markdown: renderMarkdown(page, timeline, links, { locale: this.L }), projected: false };
   }
 
   /** Canonical slugs among these that this audience may see (for live pushes). */
-  visibleSlugs(level: 'all' | 'kin', slugs: string[]): string[] {
-    const env = this.env(level);
+  visibleSlugs(slugs: string[]): string[] {
+    const env = this.env();
     return [...new Set(slugs.filter(s => env.visible(s)).map(s => env.canon(s)!.slug))];
+  }
+
+  // ── the family's view: built only from what the family role can read (kin.ts) ──
+
+  /** The family projection: rows from the family_* views (host.kinRows), or their JS twin when there is no database. */
+  async kin(): Promise<KinBrain> {
+    this.settle();
+    const rows = this.host.kinRows ? await this.host.kinRows() : kinRowsFromStore(this.store, this.host.memories(), m => this.host.sharedWithFamily(m));
+    return new KinBrain(rows, { locale: this.L, seniorName: this.host.senior().name, seniorAge: this.seniorAge(), now: () => this.host.now() });
+  }
+  async viewAs(slug: string, viewerId: ID): Promise<BrainPageView | null> {
+    const level = this.host.viewerLevel(viewerId);
+    return level === 'all' ? this.view(slug, viewerId) : level === 'kin' ? (await this.kin()).view(slug) : null;
+  }
+  async indexAs(viewerId: ID): Promise<{ rows: BrainPageRow[]; stats: BrainStats } | null> {
+    const level = this.host.viewerLevel(viewerId);
+    return level === 'all' ? this.index(viewerId) : level === 'kin' ? (await this.kin()).index() : null;
+  }
+  async peopleForAs(text: string, o: { askerRelation?: string; level: 'all' | 'kin' }): Promise<FamilyPersonFact[]> {
+    return o.level === 'all' ? this.peopleFor(text, o) : (await this.kin()).peopleFor(text, o.askerRelation);
+  }
+  async visibleSlugsAs(level: 'all' | 'kin', slugs: string[]): Promise<string[]> {
+    return level === 'all' ? this.visibleSlugs(slugs) : (await this.kin()).visibleSlugs(slugs);
+  }
+  async narrativeInputAs(slug: string, level: 'all' | 'kin'): Promise<NarrativeInput | undefined> {
+    return level === 'all' ? this.narrativeInput(slug) : (await this.kin()).narrativeInput(slug);
+  }
+  async narrativeDueAs(slugs: string[], level: 'all' | 'kin'): Promise<string[]> {
+    return level === 'all' ? this.narrativeDue(slugs) : (await this.kin()).narrativeDue(slugs);
   }
 
   /** A page and its neighbours changed for some audience (e.g. a memory was shared): push them, no recompile needed. */

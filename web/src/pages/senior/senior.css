@@ -84,3 +84,11 @@
 .sa-err { font-size: var(--senior-body); font-weight: var(--weight-medium); margin: 0; }
 .sa-lang { margin-top: var(--space-12); }
 @media (hover: hover) { .sa-room:hover, .sa-roombtn:hover { background: var(--hover); } }
+
+/* deleting a memory: a quiet entry point, then one clear question before anything is removed */
+.sa-delete { margin-top: 10px; color: var(--text-2); border: 1px solid var(--border-strong); background: transparent; gap: 8px; }
+.sa-confirm { margin-top: 12px; padding: 14px 16px; border: 1.5px solid var(--text); border-radius: 14px; background: var(--bg-chrome); }
+.sa-confirm p { margin: 0 0 12px; font-size: 1.02em; line-height: 1.5; }
+.sa-confirm-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.sa-confirm-row .btn { flex: 1 1 140px; min-height: 52px; }
+.btn-danger { background: var(--inverse-bg); color: var(--inverse-text); border-color: var(--inverse-bg); }

@@ -172,6 +172,11 @@ Migrations run at boot. A second process for the same household is refused (Post
 - **After the reply** Gemini Flash adds what the rules missed in her message (kept only when its quote is her exact words) and writes a short telling of each changed page (every sentence cites its evidence; family get one written from family-visible evidence only). Health sentences are never sent.
 - Off without a key, on the demo brain, or with `TACHI_EMBEDDINGS=off`. See [docs/memory/ARCHITECTURE.md §10.3](docs/memory/ARCHITECTURE.md).
 
+### Privacy enforced by the database
+
+- Every piece of evidence, link and vector carries a scope (`senior_only`, `memory:<id>`, `household`). Row-level security keeps each household's rows to itself; the server runs as `tachi_app`, and everything the family sees is read as `tachi_family`, a role that can read four projection views and no table at all.
+- **Real deletion.** “이 기억 지우기” in her album, or “해운대 기억 지워줘” (asked once): the record, photo, cards, report rows, session logs, brain evidence, pages only it knew, narrative sentences citing it, vectors and the mirror page all go. “그 얘기는 잊어줘” forgets what her last message taught, and her words. `/api/audit?key=<director key>` lists who deleted what, with ids and counts only. See [§10.4](docs/memory/ARCHITECTURE.md).
+
 ### Real LLMs (optional)
 
 **Gemini is the default model.** With `GEMINI_API_KEY` set, Tachi runs on **Gemini Flash** (Gemini Pro is one click away in the Director console). Easiest: paste a key in the **AI model** card on <http://localhost:4100> (see [For judges](#for-judges)). Or copy `.env.example` to `.env` (gitignored) and fill it in:

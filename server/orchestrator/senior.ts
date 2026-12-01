@@ -23,6 +23,7 @@ import { tryMomAvailability } from './scheduling';
 import { tryToolLoop } from './agentic';
 import { agentTurn, hasDraft } from './seniorAgent';
 import { isKo } from './locale';
+import { DELETE_MEMORY_RE, FORGET_RE, deleteMemory, forgetMessage, lastToldMessage } from './forget';
 import { nowIso, uid, warn, ymd } from '../util/misc';
 
 export type Pending =
@@ -67,6 +68,8 @@ export function resolvePhotoPath(url: string): string | undefined {
 // ── entry point ─────────────────────────────────────────────────────────────
 export async function handleSeniorInput(room: Room, userId: ID, text?: string, photoUrl?: string, msgId?: ID): Promise<void> {
   try {
+    // her privacy commands come first and stay deterministic: they never become evidence, never go to an LLM
+    if (text && !photoUrl && userId === SENIOR_ID && (await privacyCommand(room, text, msgId))) return;
     // the memory brain hears her first (people, places, years, corrections), so whatever answers already knows.
     // A photo starts a new story; while one is being told, her words are about it, not about a saved memory.
     if (photoUrl) { try { ctx.memory?.clearFocus(); } catch { /* ignore */ } }
@@ -78,6 +81,36 @@ export async function handleSeniorInput(room: Room, userId: ID, text?: string, p
   } finally {
     if (userId === SENIOR_ID) noteSeniorReply(room.id);
   }
+}
+
+/**
+ * '그 얘기는 잊어줘' → what her last message taught the brain is forgotten and her words are removed (no confirmation:
+ * she asked for exactly that). '해운대 기억 지워줘' → Tachi asks once, with buttons, before a saved memory is deleted.
+ */
+async function privacyCommand(room: Room, text: string, msgId?: ID): Promise<boolean> {
+  if (DELETE_MEMORY_RE.test(text)) {
+    const hit = (await ctx.recall(text, { limit: 1, semantic: 'never' })).hits[0];
+    const id = hit?.memoryId ?? ctx.db.kv.get<ID>('last-memory');
+    const mem = id ? ctx.db.memories.get(id) : undefined;
+    if (!mem || mem.status !== 'saved') { await tachiSay(room.id, { text: st('senior.delete.which'), meta: { source: 'rule' } }); return true; }
+    await tachiSay(room.id, {
+      text: st('senior.delete.ask', { title: mem.title }),
+      actions: [
+        { id: 'delete_memory', label: st('senior.btn.delete'), data: { memoryId: mem.id } },
+        { id: 'keep_memory', label: st('senior.btn.keepIt'), style: 'secondary', data: { memoryId: mem.id } },
+      ],
+      meta: { ...memMeta(mem.id), source: 'rule' },
+    });
+    return true;
+  }
+  if (FORGET_RE.test(text)) {
+    const target = msgId ? lastToldMessage(msgId) : undefined;
+    if (!target) { await tachiSay(room.id, { text: st('senior.forget.none'), meta: { source: 'rule' } }); return true; }
+    forgetMessage(target.id, SENIOR_ID);
+    await tachiSay(room.id, { text: st('senior.forget.done'), meta: { source: 'rule' } });
+    return true;
+  }
+  return false;
 }
 
 /** A new memory is being told right now (offline interview or the agent's draft). */
@@ -710,6 +743,12 @@ export async function handleSeniorAction(roomId: ID, msg: Message, actionId: str
     case 'decline_trip': if (tripId) await declineTrip(roomId, tripId); break;
     case 'share_trip': if (tripId) await shareTrip(roomId, tripId, stored); break;
     case 'make_gathering': if (tripId) await makeGathering(roomId, tripId, stored); break;
+    case 'delete_memory': if (memoryId && ctx.db.memories.get(memoryId)) {
+      markActionDone(stored, undefined, 'delete_memory');
+      deleteMemory(memoryId, SENIOR_ID); // also turns this question (it names the memory) into a plain note
+      await tachiSay(roomId, { text: st('senior.delete.done'), meta: { source: 'rule' } });
+    } break;
+    case 'keep_memory': markActionDone(stored, undefined, 'keep_memory'); await tachiSay(roomId, { text: st('senior.delete.kept'), meta: { source: 'rule' } }); break;
     default: break;
   }
 }

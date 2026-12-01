@@ -35,6 +35,7 @@ class GbrainMirrorFacade implements Mirror {
   upsertMemory(m: Memory): void { if (this.gb && m.status === 'saved') void this.gb.upsertMemory(m, memoryToDelta(m)); }
   linkFamily(personName: string, relation: string, seniorName: string): void { if (this.gb) void this.gb.linkFamily(personName, relation, seniorName); }
   clear(): void { if (this.gb) void this.gb.clear(); }
+  deleteMemory(memoryId: string): void { if (this.gb) void this.gb.deletePage(this.gb.memorySlug(memoryId)); }
 
   async deepRecall(query: string, opts: { visibleMemoryIds?: string[]; limit?: number } = {}): Promise<GraphSearchHit[]> {
     const gb = this.gb;

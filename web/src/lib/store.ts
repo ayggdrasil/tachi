@@ -171,6 +171,8 @@ function wire() {
   s.on('user:upsert', u => set(st => ({ users: { ...st.users, [u.id]: u }, me: st.meId === u.id ? u : st.me })));
   s.on('contact:upsert', c => set(st => ({ contacts: upsertList(st.contacts, c) })));
   s.on('memory:upsert', m => set(st => ({ memories: upsertList(st.memories, m) })));
+  s.on('memory:remove', ({ memoryId }) => set(st => ({ memories: st.memories.filter(m => m.id !== memoryId) })));
+  s.on('graph:replace', d => set({ graph: mergeGraph({ nodes: {}, edges: {} }, d), freshGraphIds: [] }));
   s.on('graph:delta', d => set(st => ({ graph: mergeGraph(st.graph, d), freshGraphIds: [...d.nodes.map(n => n.id), ...d.edges.map(e => e.id)] })));
   s.on('artifact:upsert', a => set(st => ({ artifacts: { ...st.artifacts, [a.id]: a } })));
   s.on('poll:upsert', p => set(st => ({ polls: { ...st.polls, [p.id]: p } })));
@@ -369,6 +371,8 @@ export const tachi = {
   setTaskStatus(artifactId: ID, taskId: ID, status: TaskStatus) { getSocket().emit('artifact:task:status', { artifactId, taskId, status }); },
   setPrivacy(category: PrivacyCategory, visibility: Visibility) { getSocket().emit('privacy:set', { category, visibility }); },
   setMemoryVisibility(memoryId: ID, visibility: Visibility) { getSocket().emit('memory:visibility', { memoryId, visibility }); },
+  /** delete a saved memory for real (her, or the Director) */
+  deleteMemory(memoryId: ID): Promise<{ ok: true } | { error: string }> { return new Promise(r => getSocket().emit('memory:delete', { memoryId }, r)); },
   setModel(key: ModelKey) { getSocket().emit('model:set', { key }); },
   /** The server tests the key against the provider first (up to two models × 6 s), hence the long wait. */
   setApiKey(provider: 'gemini' | 'anthropic' | 'openai', key: string, remember = false): Promise<ApiKeyResult> {

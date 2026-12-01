@@ -18,6 +18,23 @@ export interface EvidenceSource {
   by: string;
 }
 
+/**
+ * Who may see a piece of evidence, a link or a vector (ARCHITECTURE §6). Stored as a column; the family's database views
+ * filter on it, so a family read cannot reach anything else.
+ *   senior_only  her conversation with Tachi, Tachi's tidy-ups
+ *   memory:<id>  visible to the family only while that memory is shared with them
+ *   household    family facts and her profile
+ */
+export type Scope = 'senior_only' | 'household' | `memory:${string}`;
+export function entryScope(e: { memoryId?: string; source: { kind: string } }): Scope {
+  if (e.memoryId) return `memory:${e.memoryId}`;
+  return e.source.kind === 'seed' || e.source.kind === 'family' ? 'household' : 'senior_only';
+}
+export function linkScope(source: string | undefined, isMemory: (id: string) => boolean): Scope {
+  if (!source || source.startsWith('chat:')) return 'senior_only';
+  return isMemory(source) ? `memory:${source}` : 'household';
+}
+
 /** When the thing itself happened in her life (not when she told it). */
 export interface LifeTime { year?: number; era?: string; season?: string }
 
@@ -43,6 +60,8 @@ export interface TimelineEntry {
   corrects?: boolean;
   /** found by the LLM pass after the reply (its quote was checked against her words); absent = the rules found it */
   method?: 'llm';
+  /** who may see it (set when it is written; see Scope) */
+  scope?: Scope;
 }
 
 /** A page told in a few sentences by the LLM, every sentence citing the timeline entries it rests on (server-checked). */
@@ -55,7 +74,7 @@ export interface PageNarrative {
 }
 
 export type BrainLinkType = 'appears_in' | 'took_place_at' | 'in_era' | 'about' | 'family_of' | 'knows' | 'mentions' | 'supersedes';
-export interface BrainLink { from: string; to: string; type: BrainLinkType; context: string; source: string; at: string }
+export interface BrainLink { from: string; to: string; type: BrainLinkType; context: string; source: string; at: string; /** who may see it */ scope?: Scope }
 
 export type ThreadKind = 'missing_when' | 'missing_where' | 'missing_who' | 'missing_relation' | 'untold' | 'contradiction';
 export interface OpenThread {
@@ -82,6 +101,8 @@ export interface BrainPage {
   title: string;
   /** other names she uses for the same subject ('영감', '그이', '애들 아빠' → 박영수) */
   aliases: string[];
+  /** which message taught each alias (forgetting that message forgets the alias) */
+  aliasFrom?: Record<string, string>;
   /** people: relation to the senior */
   relation?: string;
   /** executive summary (the blockquote at the top of a GBrain page) */

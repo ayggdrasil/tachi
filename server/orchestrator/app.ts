@@ -171,10 +171,18 @@ export async function createApp(opts: AppOptions = {}) {
       res.json(ids.length ? ctx.graph.subgraph(ids) : { nodes: [], edges: [] });
     } catch (e) { res.status(500).json({ error: String(e) }); }
   });
+  // who deleted or forgot what, when (ids and counts only) — for the Director
+  app.get('/api/audit', async (req, res) => {
+    const dirKey = process.env.TACHI_DIRECTOR_KEY;
+    if (!dirKey || req.query.key !== dirKey) { res.status(403).json({ error: 'director only' }); return; }
+    try { res.json(await ctx.db.audit.list(200)); } catch (e) { res.status(500).json({ error: String(e) }); }
+  });
   app.get('/api/status', (_req, res) => {
     const mirror = ctx.mirror.status();
     res.json({
       ok: true, graphEngine: ctx.graph.engine, model: ctx.brain.getModelState().active,
+      // how privacy is enforced by the database: RLS per household always; the family role (views only) where roles exist
+      privacy: { rls: ctx.db.guard.rls, familyRole: ctx.db.guard.roles },
       // health only: this endpoint is open on the LAN, and URLs / error texts can carry slugs (names); details go to the server log
       memoryMirror: mirror ? { engine: mirror.engine, state: mirror.state, pending: mirror.pending } : null,
     });

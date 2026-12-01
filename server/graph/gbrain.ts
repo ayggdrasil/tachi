@@ -289,6 +289,11 @@ export class GbrainMirror {
     });
   }
 
+  /** Delete one page (a memory she deleted). */
+  deletePage(slug: string): Promise<void> {
+    return this.enqueue('delete', async () => { await this.client.call('delete_page', { slug, force: true }, WRITE_TIMEOUT_MS); });
+  }
+
   /** True when no Tachi memory page exists yet (used to backfill an existing database once). */
   async isEmpty(): Promise<boolean> {
     const rows = await this.client.call<unknown[]>('list_pages', { slug_prefix: `${this.prefix}/memories/`, limit: 1 }, WRITE_TIMEOUT_MS);

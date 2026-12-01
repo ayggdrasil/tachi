@@ -139,6 +139,40 @@ test('households are separate', async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('the database enforces privacy: one household cannot see or write another; the family role reads only its views', async () => {
+  const dir = tmp(); const kim = fresh(); const lee = fresh();
+  const a = await openDb(dir, { household: kim });
+  a.users.put(user('u1', 'Kim'));
+  a.memories.put({ id: 'm-shared', ownerId: 'mom', status: 'saved', visibility: 'family', title: 't', story: 's', summary: 's', people: [], emotions: [], tags: [], createdAt: '2026-11-01T00:00:00.000Z' } as never);
+  a.memories.put({ id: 'm-private', ownerId: 'mom', status: 'saved', visibility: 'private', title: 't', story: 's', summary: 's', people: [], emotions: [], tags: [], createdAt: '2026-11-01T00:00:00.000Z' } as never);
+  a.kv.set('privacy', { memory: 'family' });
+  a.brain.append({ slug: 'memories/m-shared', toldAt: '2026-11-01T00:00:00.000Z', summary: 'shared', source: { kind: 'memory', ref: 'm-shared', by: 'mom' }, memoryId: 'm-shared' } as never);
+  a.brain.append({ slug: 'memories/m-private', toldAt: '2026-11-01T00:00:00.000Z', summary: 'private', source: { kind: 'memory', ref: 'm-private', by: 'mom' }, memoryId: 'm-private' } as never);
+  a.brain.append({ slug: 'self/me', toldAt: '2026-11-01T00:00:00.000Z', summary: 'chat', source: { kind: 'chat', ref: 'c1', by: 'mom' } } as never);
+  a.brain.append({ slug: 'people/jieun', toldAt: '2026-11-01T00:00:00.000Z', summary: 'daughter', source: { kind: 'seed', ref: 'user:jieun', by: 'tachi' } } as never);
+  await a.flush();
+  assert.equal(a.guard.rls, true);
+  // what the family role can read: the views, filtered by scope and share state; no table at all
+  const fam = await a.kinRows();
+  assert.deepEqual(fam.evidence.map(e => e.summary).sort(), ['daughter', 'shared'], 'household facts and the shared memory only');
+  assert.deepEqual(fam.memories.map(m => m.id), ['m-shared']);
+  if (a.guard.roles) {
+    await assert.rejects(a.sql.familyRead(tx => tx.query('select * from brain_evidence')), /permission denied/);
+    await assert.rejects(a.sql.familyRead(tx => tx.query('select * from memories')), /permission denied/);
+    await assert.rejects(a.sql.familyRead(tx => tx.query('select * from messages')), /permission denied/);
+  }
+  a.kv.set('privacy', { memory: 'private' });
+  assert.deepEqual((await a.kinRows()).memories, [], 'memories made private for the family: the view follows at once');
+  await a.close();
+  const b = await openDb(dir, { household: lee });
+  const rows = await b.sql.query<{ household_id: string }>('select household_id from users union all select household_id from brain_evidence union all select household_id from memories');
+  assert.ok(rows.every(r => r.household_id === lee), 'a query with no household filter still sees only this household (RLS)');
+  await assert.rejects(b.sql.query("insert into users (household_id, id, seq, data) values ($1, 'x', 1, '{}')", [kim]), /row-level security/);
+  assert.deepEqual((await b.kinRows()).evidence, []);
+  await b.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('an existing SQLite tachi.db is imported once into an empty household', async () => {
   const dir = tmp(); const household = fresh();
   const old = new Database(path.join(dir, 'tachi.db'));
@@ -197,6 +231,8 @@ function fakeSql(fail: (text: string, attempt: number) => Error | undefined) {
       await fn({ query: async text => run(text, staged) as never });
       committed.push(...staged);
     },
+    bind: async () => ({ roles: false }),
+    familyRead: async fn => fn({ query: async () => [] as never }),
     lockHousehold: async () => true,
     close: async () => undefined,
   };

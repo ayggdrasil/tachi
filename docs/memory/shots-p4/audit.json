@@ -1,0 +1,32 @@
+[
+  {
+    "id": 2,
+    "at": "2026-12-01T23:03:28.785Z",
+    "actor": "mom",
+    "action": "memory.delete",
+    "target": "mem-haeundae-1988",
+    "counts": {
+      "links": 6,
+      "pages": 4,
+      "photo": 0,
+      "trips": 0,
+      "entries": 10,
+      "vectors": 0,
+      "messages": 1,
+      "sessions": 1
+    }
+  },
+  {
+    "id": 1,
+    "at": "2026-12-01T23:03:22.434Z",
+    "actor": "mom",
+    "action": "chat.forget",
+    "target": "msg-FU_wXP2D",
+    "counts": {
+      "links": 0,
+      "pages": 1,
+      "aliases": 0,
+      "entries": 2
+    }
+  }
+]

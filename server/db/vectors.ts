@@ -4,7 +4,7 @@
 import type { WriteQueue } from './queue';
 
 export type VectorKind = 'memory' | 'page';
-export interface VectorRow { kind: VectorKind; ownerId: string; model: string; dims: number; hash: string; scale: number; vec: Int8Array }
+export interface VectorRow { kind: VectorKind; ownerId: string; model: string; dims: number; hash: string; scale: number; vec: Int8Array; /** who may see what it was made from */ scope: string }
 export interface VectorHit { ownerId: string; score: number }
 
 const key = (kind: string, id: string) => `${kind}\u0000${id}`;
@@ -36,16 +36,18 @@ export class VectorRepo {
   count(kind?: VectorKind): number { return kind ? [...this.rows.values()].filter(r => r.kind === kind).length : this.rows.size; }
   ids(kind: VectorKind): string[] { return [...this.rows.values()].filter(r => r.kind === kind).map(r => r.ownerId); }
 
-  put(kind: VectorKind, ownerId: string, v: { model: string; hash: string; vec: Float32Array }): void {
+  /** scope: a memory's vector is `memory:<id>`; a brain page's is senior_only (its text carries her conversation) */
+  put(kind: VectorKind, ownerId: string, v: { model: string; hash: string; vec: Float32Array; scope?: string }): void {
     const unit = normalize(v.vec);
     const { vec, scale } = quantize(unit);
-    const row: VectorRow = { kind, ownerId, model: v.model, dims: vec.length, hash: v.hash, scale, vec };
+    const scope = v.scope ?? (kind === 'memory' ? `memory:${ownerId}` : 'senior_only');
+    const row: VectorRow = { kind, ownerId, model: v.model, dims: vec.length, hash: v.hash, scale, vec, scope };
     this.rows.set(key(kind, ownerId), row);
     this.q.push(
-      `insert into embeddings (household_id, kind, owner_id, model, dims, content_hash, scale, vec, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, now())
+      `insert into embeddings (household_id, kind, owner_id, model, dims, content_hash, scale, vec, scope, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
        on conflict (household_id, kind, owner_id) do update set model = excluded.model, dims = excluded.dims, content_hash = excluded.content_hash,
-         scale = excluded.scale, vec = excluded.vec, updated_at = now()`,
-      [this.household, kind, ownerId, v.model, vec.length, v.hash, scale, Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength)],
+         scale = excluded.scale, vec = excluded.vec, scope = excluded.scope, updated_at = now()`,
+      [this.household, kind, ownerId, v.model, vec.length, v.hash, scale, Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength), scope],
     );
   }
 

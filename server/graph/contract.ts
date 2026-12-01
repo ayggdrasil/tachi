@@ -51,6 +51,8 @@ export interface Mirror {
   linkFamily(personName: string, relation: string, seniorName: string): void;
   /** Reset the mirror's pages (demo reset), queued ahead of the re-seed. */
   clear(): void;
+  /** A memory was deleted: its page leaves the mirror too (queued, never throws). */
+  deleteMemory(memoryId: string): void;
   /** Free-text recall over the mirror (hybrid/semantic search), resolved against the record. [] when off or failing. */
   deepRecall(query: string, opts?: { visibleMemoryIds?: string[]; limit?: number }): Promise<GraphSearchHit[]>;
   /** Copy existing memories into an empty mirror once (first boot with GBrain on an existing database). */

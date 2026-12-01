@@ -80,7 +80,94 @@ create table embeddings (
 );
 `,
   },
+  {
+    version: 3,
+    sql: `
+-- ── privacy by structure (ARCHITECTURE §6) ──
+-- every piece of evidence, link and vector says who may see it:
+--   senior_only   her conversation with Tachi (and Tachi's own tidy-up)
+--   memory:<id>   visible to the family only while that memory is shared
+--   household     family facts (who is whose daughter), her profile
+alter table brain_evidence add column scope text;
+update brain_evidence set scope = case when memory_id is not null then 'memory:' || memory_id when source_type in ('seed', 'family') then 'household' else 'senior_only' end;
+alter table brain_evidence alter column scope set not null;
+create index brain_evidence_scope on brain_evidence (household_id, scope);
+alter table brain_links add column scope text;
+update brain_links l set scope = case when l.source like 'chat:%' then 'senior_only' when exists (select 1 from memories m where m.household_id = l.household_id and m.id = l.source) then 'memory:' || l.source else 'household' end;
+alter table brain_links alter column scope set not null;
+alter table embeddings add column scope text;
+update embeddings set scope = case when kind = 'memory' then 'memory:' || owner_id else 'senior_only' end;
+alter table embeddings alter column scope set not null;
+
+-- who deleted or forgot what, when: ids and counts only, never content
+create table audit_log (
+  household_id text not null, id bigint generated always as identity, at timestamptz not null default now(),
+  actor text not null, action text not null, target text not null, counts jsonb not null default '{}',
+  primary key (household_id, id)
+);
+
+-- one household per database session: rows of any other household do not exist for this process (RLS, forced on owners too)
+alter table households enable row level security;
+alter table households force row level security;
+create policy household_only on households using (id = current_setting('tachi.household', true)) with check (id = current_setting('tachi.household', true));
+${['users', 'contacts', 'rooms', 'memories', 'trips', 'artifacts', 'polls', 'sessions', 'reminders', 'messages', 'kv', 'brain_pages', 'brain_evidence', 'brain_links', 'embeddings', 'audit_log']
+  .map(t => `alter table ${t} enable row level security;
+alter table ${t} force row level security;
+create policy household_only on ${t} using (household_id = current_setting('tachi.household', true)) with check (household_id = current_setting('tachi.household', true));`).join('\n')}
+
+-- what the family may read: projections only (security barrier views; the family role has no right on any table)
+create view family_memories with (security_barrier) as
+  select m.id, m.data from memories m
+  where m.household_id = current_setting('tachi.household', true) and m.status = 'saved' and m.visibility = 'family'
+    and exists (select 1 from kv k where k.household_id = m.household_id and k.key = 'privacy' and k.data->>'memory' = 'family');
+create view family_evidence with (security_barrier) as
+  select e.id, e.page_slug, e.data from brain_evidence e
+  where e.household_id = current_setting('tachi.household', true)
+    and (e.scope = 'household' or (e.scope like 'memory:%' and substr(e.scope, 8) in (select id from family_memories)));
+create view family_pages with (security_barrier) as
+  with recursive vis(slug) as (
+    select page_slug from family_evidence
+    union select p.slug from brain_pages p where p.household_id = current_setting('tachi.household', true) and (p.type = 'self' or p.data->>'memoryId' in (select id from family_memories))
+    union select p.merged_into from brain_pages p join vis v on p.slug = v.slug where p.household_id = current_setting('tachi.household', true) and p.merged_into is not null
+  )
+  select p.slug, p.type, p.title, p.merged_into, p.data->>'memoryId' as memory_id, p.data->'narrativeKin' as narrative,
+         p.data->>'createdAt' as created_at, p.data->>'updatedAt' as updated_at
+  from brain_pages p where p.household_id = current_setting('tachi.household', true) and p.slug in (select slug from vis);
+create view family_links with (security_barrier) as
+  select l.id, l.data from brain_links l
+  where l.household_id = current_setting('tachi.household', true)
+    and (l.scope = 'household' or (l.scope like 'memory:%' and substr(l.scope, 8) in (select id from family_memories)))
+    and l.from_slug in (select slug from family_pages) and l.to_slug in (select slug from family_pages);
+`,
+  },
 ];
+
+/** Tables a household's rows live in (every one carries household_id and is under RLS). */
+export const HOUSEHOLD_TABLES = ['users', 'contacts', 'rooms', 'memories', 'trips', 'artifacts', 'polls', 'sessions', 'reminders', 'messages', 'kv', 'brain_pages', 'brain_evidence', 'brain_links', 'embeddings', 'audit_log'] as const;
+export const FAMILY_VIEWS = ['family_memories', 'family_evidence', 'family_pages', 'family_links'] as const;
+
+/**
+ * Database roles (every boot, idempotent; best effort where the user may not create roles):
+ *   tachi_app     what the server runs as: every table, but only its household's rows (RLS)
+ *   tachi_family  what family-facing reads run as: the family_* views only, no table at all
+ * Returns whether the roles exist and this session may switch to them.
+ */
+export async function secure(sql: Sql): Promise<{ roles: boolean }> {
+  const tryExec = async (text: string) => { try { await sql.exec(text); return true; } catch { return false; } };
+  await tryExec(`do $$ begin
+    if not exists (select 1 from pg_roles where rolname = 'tachi_app') then create role tachi_app nologin; end if;
+    if not exists (select 1 from pg_roles where rolname = 'tachi_family') then create role tachi_family nologin; end if;
+  end $$`);
+  const have = await sql.query<{ n: number }>("select count(*)::int as n from pg_roles where rolname in ('tachi_app', 'tachi_family')");
+  if (Number(have[0]?.n) < 2) return { roles: false };
+  let ok = await tryExec('grant usage on schema public to tachi_app, tachi_family');
+  ok = (await tryExec(`grant select, insert, update, delete on households, ${HOUSEHOLD_TABLES.join(', ')} to tachi_app`)) && ok;
+  ok = (await tryExec('grant usage, select on all sequences in schema public to tachi_app')) && ok;
+  ok = (await tryExec(`grant select on ${FAMILY_VIEWS.join(', ')} to tachi_family`)) && ok;
+  await tryExec(`revoke all on households, ${HOUSEHOLD_TABLES.join(', ')} from tachi_family`);
+  await tryExec('grant tachi_app, tachi_family to current_user'); // a superuser needs no membership; others do
+  return { roles: ok };
+}
 
 export const SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;
 
@@ -99,7 +186,17 @@ export async function migrate(sql: Sql): Promise<number> {
   return SCHEMA_VERSION;
 }
 
-/** Statements separated by ';' at line ends (the migrations contain no functions or quoted semicolons). */
+/** Statements separated by ';' at line ends, never inside a $$ … $$ body. */
 function splitStatements(sql: string): string[] {
-  return sql.split(/;\s*(?:\n|$)/).map(s => s.replace(/^\s*--.*$/gm, '').trim()).filter(Boolean);
+  const out: string[] = [];
+  let cur = '';
+  let dollar = false;
+  for (const line of sql.split('\n')) {
+    if (!dollar && /^\s*--/.test(line)) continue;
+    cur += `${line}\n`;
+    if ((line.match(/\$\$/g) ?? []).length % 2 === 1) dollar = !dollar;
+    if (!dollar && /;\s*$/.test(line)) { out.push(cur.trim().replace(/;$/, '')); cur = ''; }
+  }
+  if (cur.trim()) out.push(cur.trim().replace(/;$/, ''));
+  return out.filter(Boolean);
 }

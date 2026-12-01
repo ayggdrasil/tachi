@@ -23,8 +23,14 @@ export class WriteQueue {
 
   get pending(): number { return this.ops.length; }
 
+  private tableVersions = new Map<string, number>();
+  /** writes queued so far to these tables (family reads cache on it) */
+  version(tables: readonly string[]): number { return tables.reduce((n, t) => n + (this.tableVersions.get(t) ?? 0), 0); }
+
   push(text: string, params: unknown[]): void {
     if (this.closed) throw new Error('store is closed');
+    const table = /^\s*(?:insert\s+into|delete\s+from|update)\s+(\w+)/i.exec(text)?.[1];
+    if (table) this.tableVersions.set(table, (this.tableVersions.get(table) ?? 0) + 1);
     this.ops.push({ text, params });
     if (!this.scheduled && !this.draining) {
       this.scheduled = true;

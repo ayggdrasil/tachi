@@ -83,7 +83,7 @@ async function main() {
   console.log('F6 conservative answer provenance');
   const m6 = mk('mem-r4-f6', { title: '여름방학 외갓집', summary: '수박을 가득 나눠 먹던 여름', place: '외갓집마을', visibility: 'family', status: 'saved' });
   ctx.db.memories.put(m6);
-  const fctx = buildFamilyContext(ctx.db.users.get('jieun')!);
+  const fctx = await buildFamilyContext(ctx.db.users.get('jieun')!);
   const prov = answerProvenance(fctx, '어머님께서 가족과 보낸 달콤한 한여름을 떠올리며 즐거워하셨어요.', 'memory', false, '엄마 추억 얘기 해줘');
   check(prov.memoryIds.includes(m6.id) && prov.categories.includes('memory'), 'F6: paraphrased memory answer is tied to all memories in context');
   const ans = post(FAMILY_ROOM_ID, { senderId: 'tachi', kind: 'text', text: '어머님께서 달콤한 한여름을 떠올리셨어요.', meta: { category: 'memory', categoriesUsed: prov.categories, memoryIdsUsed: prov.memoryIds } });

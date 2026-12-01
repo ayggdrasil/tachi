@@ -94,9 +94,15 @@ export async function postReport(auto = false): Promise<void> {
   const people = Object.fromEntries(ctx.db.users.all().map(u => [u.id, u.shortName]));
   const ai = await ctx.brain.composeReport({ sessions: forBrain, privacy, moodToday, senior: senior(), now: now(), openTasks, people });
   const v = ai.value;
-  const rows = (v.sessions ?? []).map(s => (
-    privacy[s.category] === 'private' || (s.title === maskedTitle() && s.summary === maskedSummary())
-      ? { ...s, title: maskedTitle(), summary: maskedSummary(), isPrivate: true } : s));
+  const rows = (v.sessions ?? []).map(s => {
+    if (privacy[s.category] === 'private' || (s.title === maskedTitle() && s.summary === maskedSummary())) {
+      const { memoryId: _m, ...rest } = s;
+      return { ...rest, title: maskedTitle(), summary: maskedSummary(), isPrivate: true };
+    }
+    // which memory a shared row was about (so deleting that memory can remove the row from this report later)
+    const src = forBrain.find(f => !hidden.has(f.id) && f.title === s.title && f.memoryId);
+    return src?.memoryId ? { ...s, memoryId: src.memoryId } : s;
+  });
   // the highlight must never carry a private memory's title (or a masked session's original wording)
   const secrets = [
     ...ctx.db.memories.all().filter(m => !memoryVisibleToFamily(m)).map(m => m.title),

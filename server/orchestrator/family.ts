@@ -13,12 +13,14 @@ import { tryToolLoop } from './agentic';
 
 /** Only PUBLIC categories reach the brain. Private ones are merely named. */
 /** The memory brain's family projection of the people this question is about (kin only; [] on any failure). */
-function brainPeople(asker: User, question: string): Pick<FamilyContext, 'people'> {
+async function brainPeople(asker: User, question: string): Promise<Pick<FamilyContext, 'people'>> {
   if (!question || !viewerIsKin(asker.id) || !ctx.memory) return {};
-  try { const people = ctx.memory.peopleFor(question, { askerRelation: asker.relation }); return people.length ? { people } : {}; } catch { return {}; }
+  // what goes to the LLM for a family answer comes from the family's projection (the family_* views), never the full brain
+  try { const people = await ctx.memory.peopleForAs(question, { askerRelation: asker.relation, level: 'kin' }); return people.length ? { people } : {}; } catch { return {}; }
 }
 
-export function buildFamilyContext(asker: User, question = ''): FamilyContext {
+export async function buildFamilyContext(asker: User, question = ''): Promise<FamilyContext> {
+  const people = await brainPeople(asker, question);
   const privacy = getPrivacy();
   const priv = (Object.keys(privacy) as PrivacyCategory[]).filter(c => privacy[c] === 'private');
   const h = getHealth();
@@ -35,7 +37,7 @@ export function buildFamilyContext(asker: User, question = ''): FamilyContext {
       .slice(-5).map(s => ({ startedAt: s.startedAt, title: s.title, summary: s.summary, category: s.category })),
     trips: ctx.db.trips.all().filter(x => x.status !== 'declined' && tripVisibleToFamily(x))
       .map(x => ({ title: x.suggestion.title, destination: x.suggestion.destination, status: x.status })),
-    ...brainPeople(asker, question),
+    ...people,
   };
 }
 
@@ -119,13 +121,13 @@ export async function answer(room: Room, asker: User, question: string): Promise
     await tachiSay(room.id, { text: kinOnlyNotice(), meta: { source: 'rule' } });
     return;
   }
-  let fctx = buildFamilyContext(asker, question);
+  let fctx = await buildFamilyContext(asker, question);
   let ai = await withTyping(room.id, () => ctx.brain.answerFamily(question, fctx));
   let asked = questionCategory(question, ai.value.showHealthCard);
   let prov = answerProvenance(fctx, ai.value.text, asked && fctx.privacy[asked] === 'family' ? asked : undefined, ai.value.showHealthCard, question);
   // privacy may have changed while the provider was thinking: revalidate everything the answer used; rebuild + re-ask once
   if (!stillPublic(prov)) {
-    fctx = buildFamilyContext(asker, question);
+    fctx = await buildFamilyContext(asker, question);
     ai = await withTyping(room.id, () => ctx.brain.answerFamily(question, fctx));
     asked = questionCategory(question, ai.value.showHealthCard);
     prov = answerProvenance(fctx, ai.value.text, asked && fctx.privacy[asked] === 'family' ? asked : undefined, ai.value.showHealthCard, question);

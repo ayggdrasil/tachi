@@ -303,11 +303,12 @@ const redact = (m: Message, text: string): Message => ({ ...m, kind: 'text', tex
 export const maskedTitle = (): string => st('report.maskedTitle');
 export const maskedSummary = (): string => st('report.maskedSummary');
 /** Report highlight built only from times and public titles. */
-export function reportHighlight(rows: ReportSession[]): string {
-  if (!rows.length) return st('report.none');
+/** `past`: rewriting an earlier report (after a deletion) — it was not "today". */
+export function reportHighlight(rows: ReportSession[], o: { past?: boolean } = {}): string {
+  if (!rows.length) return st(o.past ? 'report.none.that' : 'report.none');
   const times = [...new Set(rows.map(r => r.time))].join(', ');
   const lastPublic = [...rows].reverse().find(r => !r.isPrivate);
-  return st('report.highlight', { times, tail: lastPublic ? st('report.highlight.public', { title: reportTopic(lastPublic.title) }) : st('report.highlight.private') });
+  return st(o.past ? 'report.highlight.that' : 'report.highlight', { times, tail: lastPublic ? st('report.highlight.public', { title: reportTopic(lastPublic.title) }) : st(o.past ? 'report.highlight.private.that' : 'report.highlight.private') });
 }
 
 /** Viewer-aware copy of a stored message: anything whose source (memory / trip / category) is no longer visible to a family viewer is redacted. */

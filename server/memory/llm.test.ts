@@ -6,13 +6,13 @@ import { usersFor } from '../../shared/constants';
 import type { Memory } from '../../shared/types';
 import type { TimelineEntry } from '../../shared/memoryBrain';
 import { WriteQueue } from '../db/queue';
-import type { Sql } from '../db/sql';
+import { nullSql, type Sql } from '../db/sql';
 import { extractionPrompt, verifyExtraction } from './extract';
 import { MemoryBrain, type BrainHost } from './index';
 import { narrativePrompt, narrativeShown, verifyNarrative } from './narrative';
 import { BrainStore } from './store';
 
-const SINK: Sql = { kind: 'pglite', query: async () => [], exec: async () => undefined, transaction: async fn => fn({ query: async () => [] }), lockHousehold: async () => true, close: async () => undefined };
+const SINK: Sql = nullSql();
 const users = usersFor('ko');
 const MEMS: Memory[] = [
   { id: 'mem-haeundae-1988', ownerId: 'mom', status: 'saved', title: '1988년 여름, 해운대 가족 피서', story: '온 가족이 해운대로 피서를 갔다.', summary: '해운대의 여름.', year: 1988, season: '여름', place: '부산 해운대', placeId: 'busan-haeundae', people: [{ name: '박영수', relation: '남편' }, { name: '김지은', relation: '딸' }], event: '가족여행', emotions: [], tags: ['수박'], visibility: 'family', createdAt: '2026-11-20T06:00:00Z' },
@@ -66,7 +66,7 @@ test('extraction: only what her words say survives — verbatim quote, value ins
   assert.match(p.user, /\[아는 사람\] 박영수\(남편\)/);
 });
 
-test('extracted evidence lands on the right pages, marked as found by AI, and never reaches the family', () => {
+test('extracted evidence lands on the right pages, marked as found by AI, and never reaches the family', async () => {
   const { brain } = setup();
   const v = verifyExtraction({
     people: [{ name: '김철수', relation: '오빠', quote: '우리 큰오빠 김철수는' }],
@@ -82,7 +82,7 @@ test('extracted evidence lands on the right pages, marked as found by AI, and ne
   assert.ok(view.timeline.some(e => e.claim?.key === 'job' && e.claim.value === '철도청'));
   assert.match(view.markdown, /대화 · AI가 찾음 — /);
   assert.ok(brain.view('self/me', 'mom')!.timeline.some(e => e.claim?.key === 'hometown' && e.method === 'llm'));
-  assert.equal(brain.view('people/김철수', 'jieun'), null, 'learned in conversation: not in the family projection');
+  assert.equal(await brain.viewAs('people/김철수', 'jieun'), null, 'learned in conversation: not in the family projection');
   const again = brain.store.timeline('people/김철수').length;
   brain.addExtracted({ msgId: 'msg-1', userId: 'mom', items: v.kept });
   assert.equal(brain.store.timeline('people/김철수').length, again, 'idempotent per message');
@@ -111,30 +111,30 @@ test('narrative: a sentence survives only with citations of this audience\'s evi
   assert.match(p.user, /\[7\] 대화: 수박을 좋아했어 — "영감은 수박을 참 좋아했어"/);
 });
 
-test('narratives per audience: family get theirs (from family evidence only) or none — never hers', () => {
+test('narratives per audience: family get theirs (from family evidence only) or none — never hers', async () => {
   const { brain, changes } = setup();
   brain.ingestMessage({ text: '영감은 수박을 참 좋아했어', msgId: 'c1', userId: 'mom' });
   brain.settle();
-  const all = brain.narrativeInput('people/박영수', 'all')!;
-  const kin = brain.narrativeInput('people/박영수', 'kin')!;
+  const all = brain.narrativeInput('people/박영수')!;
+  const kin = (await brain.narrativeInputAs('people/박영수', 'kin'))!;
   assert.ok(all.entries.some(e => e.source.kind === 'chat'), 'hers includes what she said');
   assert.ok(!kin.entries.some(e => e.source.kind === 'chat'), 'family input never does');
   assert.ok(!kin.entries.some(e => e.memoryId === 'mem-wedding-1976'), 'nor a private memory');
-  assert.deepEqual(brain.narrativeDue(['people/박영수', 'eras/1980년대', 'nope'], 'all'), ['people/박영수'], 'eras get none; unknown pages none');
+  assert.deepEqual(brain.narrativeDue(['people/박영수', 'eras/1980년대', 'nope']), ['people/박영수'], 'eras get none; unknown pages none');
   changes.length = 0;
   brain.setNarrative('people/박영수', 'all', { sentences: [{ text: '아버님은 수박을 좋아하셨어요.', cites: [all.entries.at(-1)!.id] }], basedOn: all.entries.at(-1)!.id, at: 'now', model: 'x' });
   assert.deepEqual(changes.at(-1), { slugs: ['people/박영수'], why: 'narrative-own' });
   assert.match(brain.view('people/박영수', 'mom')!.page.narrative!.sentences[0].text, /수박/);
-  const fam = brain.view('people/박영수', 'jieun')!;
+  const fam = (await brain.viewAs('people/박영수', 'jieun'))!;
   assert.equal(fam.page.narrative, undefined, 'hers is never shown to family');
   assert.equal((fam.page as { narrativeKin?: unknown }).narrativeKin, undefined);
   brain.setNarrative('people/박영수', 'kin', { sentences: [{ text: '아버님은 해운대 여름 기억에 나와요.', cites: [kin.entries[0].id] }], basedOn: kin.entries.at(-1)!.id, at: 'now', model: 'x' });
-  assert.match(brain.view('people/박영수', 'jieun')!.page.narrative!.sentences[0].text, /해운대/);
+  assert.match((await brain.viewAs('people/박영수', 'jieun'))!.page.narrative!.sentences[0].text, /해운대/);
   assert.match(brain.view('people/박영수', 'mom')!.page.narrative!.sentences[0].text, /수박/, 'she still sees hers');
-  assert.deepEqual(brain.narrativeDue(['people/박영수'], 'all'), [], 'up to date');
+  assert.deepEqual(brain.narrativeDue(['people/박영수']), [], 'up to date');
   brain.ingestMessage({ text: '영감은 경주 사람이었어', msgId: 'c2', userId: 'mom' });
   brain.settle();
-  assert.deepEqual(brain.narrativeDue(['people/박영수'], 'all'), ['people/박영수'], 'new evidence → rewrite');
+  assert.deepEqual(brain.narrativeDue(['people/박영수']), ['people/박영수'], 'new evidence → rewrite');
   assert.match(brain.view('people/박영수', 'mom')!.markdown, /아버님은 수박을 좋아하셨어요\. \[\d+\]/);
   const ctx = brain.context('영감 생각나', {});
   assert.ok(ctx.lines.some(l => l.includes('아버님은 수박을 좋아하셨어요.')), 'the agent gets her telling too');

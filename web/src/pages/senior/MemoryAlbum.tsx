@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Lock, Users, X } from 'lucide-react';
+import { Lock, Trash2, Users, X } from 'lucide-react';
 import { SENIOR_ROOM_ID } from '../../../../shared/constants';
 import type { GraphEdge, GraphNode, Memory } from '../../../../shared/types';
 import { tachi, useTachi } from '../../lib/store';
@@ -53,6 +53,9 @@ function MemorySheet({ memory: m, onClose, onAsk }: { memory: Memory; onClose: (
   ];
   const ref = useRef<HTMLDivElement>(null);
   useModal(ref, onClose);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const remove = async () => { setBusy(true); const r = await tachi.deleteMemory(m.id); setBusy(false); if ('ok' in r) onClose(); else setAsking(false); };
   return (
     <>
       <div className="scrim" onClick={onClose} aria-hidden />
@@ -68,6 +71,17 @@ function MemorySheet({ memory: m, onClose, onAsk }: { memory: Memory; onClose: (
           <Segmented label={t('vis.scope')} size="senior" value={m.visibility} onChange={v => tachi.setMemoryVisibility(m.id, v)}
             options={[{ value: 'family', label: t('vis.family'), icon: <Users size={20} aria-hidden /> }, { value: 'private', label: t('vis.private'), icon: <Lock size={20} aria-hidden /> }]} />
           <button type="button" className="btn btn-primary sa-wide" onClick={onAsk}>{t('album.askAgain')}</button>
+          {asking ? (
+            <div className="sa-confirm" role="alertdialog" aria-label={t('album.delete')}>
+              <p>{t('album.deleteAsk', { title: m.title })}</p>
+              <div className="sa-confirm-row">
+                <button type="button" className="btn btn-danger" disabled={busy} onClick={remove}>{t('album.deleteYes')}</button>
+                <button type="button" className="btn" disabled={busy} onClick={() => setAsking(false)}>{t('album.deleteNo')}</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="btn sa-wide sa-delete" onClick={() => setAsking(true)}><Trash2 size={20} aria-hidden /> {t('album.delete')}</button>
+          )}
         </div>
       </div>
     </>
