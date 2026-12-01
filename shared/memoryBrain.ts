@@ -41,6 +41,17 @@ export interface TimelineEntry {
   memoryId?: string;
   /** she corrected an earlier value, or answered Tachi's question: this claim wins over older ones (no contradiction) */
   corrects?: boolean;
+  /** found by the LLM pass after the reply (its quote was checked against her words); absent = the rules found it */
+  method?: 'llm';
+}
+
+/** A page told in a few sentences by the LLM, every sentence citing the timeline entries it rests on (server-checked). */
+export interface PageNarrative {
+  sentences: { text: string; cites: number[] }[];
+  /** newest timeline entry it was written from: newer evidence → rewritten; a newer correction → hidden until then */
+  basedOn: number;
+  at: string;
+  model: string;
 }
 
 export type BrainLinkType = 'appears_in' | 'took_place_at' | 'in_era' | 'about' | 'family_of' | 'knows' | 'mentions' | 'supersedes';
@@ -87,6 +98,10 @@ export interface BrainPage {
   /** memory pages: the Memory record they describe */
   memoryId?: string;
   entryCount: number;
+  /** the LLM's short telling for her and the Director (from all evidence) */
+  narrative?: PageNarrative;
+  /** the same for family, written ONLY from evidence family may see (never derived from `narrative`) */
+  narrativeKin?: PageNarrative;
 }
 
 /** Explorer list row. */

@@ -1,0 +1,197 @@
+{
+  "embedSeed": {
+    "ms": 571,
+    "embedded": 14,
+    "unchanged": 0,
+    "removed": 0,
+    "failed": 0,
+    "lastMs": 570,
+    "memories": 3,
+    "pages": 11
+  },
+  "recalls": [
+    {
+      "q": "차가운 바다 기억나?",
+      "recall": [
+        "mem-haeundae-1988(semantic)"
+      ],
+      "semanticUsed": true,
+      "embedMs": 169,
+      "recallMs": 174,
+      "replyMs": 7801,
+      "card": {
+        "memoryId": "mem-haeundae-1988",
+        "query": "memories/mem-haeundae-1988 ─took_place_at→ brain_pages[places/busan-haeundae] title = '부산 해운대'"
+      },
+      "reply": "그럼요, 1988년 여름 온 가족이 함께 갔던 부산 해운대 바다 말씀이시지요? 바닷물이 차가워서 지은이가 발만 담그고 있었잖아요. 그때 파라솔 아래서 드셨던 수박 생각도 나세요? / 1988년 여름, 해운대 가족 피서 · 차가운 바다와 수박, 온 가족"
+    },
+    {
+      "q": "하얀 드레스 입었던 날 기억나?",
+      "recall": [
+        "mem-wedding-1976(graph)"
+      ],
+      "semanticUsed": false,
+      "recallMs": 1,
+      "replyMs": 6179,
+      "card": {
+        "memoryId": "mem-wedding-1976",
+        "query": "memories/mem-wedding-1976 ─took_place_at→ brain_pages[places/seoul-myeongdong-cathedral] title = '서울 명동성당'"
+      },
+      "reply": "그럼요, 1976년 가을 명동성당에서 영수 아버님과 결혼하시던 날이지요. 하얀 웨딩드레스에 국화 부케를 들고 참 많이 두근거리셨잖아요. 그날 가을 햇살이 아직도 눈에 선하세요? / 1976년 가을, 명동성당 결혼식 · 명동성당에서 영수 씨와 올린 설레"
+    },
+    {
+      "q": "손주 돌잔치 기억나?",
+      "recall": [],
+      "semanticUsed": true,
+      "embedMs": 166,
+      "recallMs": 168,
+      "replyMs": 4421,
+      "card": null,
+      "reply": "손주 돌잔치 이야기는 아직 제가 잘 몰라요. 어느 손주 돌잔치였는지, 어디서 하셨는지 들려주실 수 있으세요?"
+    }
+  ],
+  "llmPass": {
+    "ms": 52634,
+    "extracted": 5,
+    "extractDropped": 0,
+    "narrated": 14,
+    "narrativeDropped": 0,
+    "lastDrops": []
+  },
+  "chul": {
+    "relation": "큰오빠",
+    "timeline": [
+      "llm: 대화 중 이야기: 우리 큰오빠 김철수는 \"우리 큰오빠 김철수는\"",
+      "llm: 하던 일: 철도청 \"평생 철도청에 다녔어\""
+    ],
+    "narrative": [
+      {
+        "text": "어머님의 큰오빠 김철수 님은 평생 철도청에 다니셨어요.",
+        "cites": [
+          36,
+          39
+        ]
+      }
+    ]
+  },
+  "selfClaims": [],
+  "narratives": [
+    {
+      "slug": "people/박영수",
+      "who": "mom",
+      "sentences": [
+        {
+          "text": "어머님은 1976년 가을 명동성당에서 남편 박영수 님과 결혼식을 올리셨어요.",
+          "cites": [
+            9
+          ]
+        },
+        {
+          "text": "1988년 여름에는 해운대로 가족 피서를 함께 다녀오셨고, 1999년 겨울 지은이의 대학 졸업식에도 함께하셨어요.",
+          "cites": [
+            17,
+            28
+          ]
+        },
+        {
+          "text": "남편 박영수 님은 2019년에 작고하셨어요.",
+          "cites": [
+            32
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "people/박영수",
+      "who": "jieun",
+      "sentences": [
+        {
+          "text": "어머님의 남편 박영수 님은 1988년 여름 해운대 가족 피서와 1999년 겨울 지은이의 대학 졸업식에 함께하셨어요.",
+          "cites": [
+            17,
+            28
+          ]
+        },
+        {
+          "text": "이후 2019년에 작고하셨어요.",
+          "cites": [
+            32
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "memories/mem-haeundae-1988",
+      "who": "mom",
+      "sentences": [
+        {
+          "text": "어머님, 1988년 여름에 온 가족이 함께 부산 해운대로 피서를 가셨지요.",
+          "cites": [
+            13,
+            14,
+            15
+          ]
+        },
+        {
+          "text": "바닷물이 차가워 지은이는 발만 담그고, 민준이는 수박을 더 달라고 울다가 아빠 무릎에서 잠이 들었네요.",
+          "cites": [
+            13
+          ]
+        },
+        {
+          "text": "파라솔 아래에서 튜브를 곁에 두고 함께 나누어 드시던 시원한 수박 맛이 떠올라요.",
+          "cites": [
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "memories/mem-haeundae-1988",
+      "who": "jieun",
+      "sentences": [
+        {
+          "text": "1988년 여름에 어머님은 온 가족과 함께 부산 해운대로 피서를 가셨어요.",
+          "cites": [
+            13,
+            14,
+            15
+          ]
+        },
+        {
+          "text": "바닷물이 차가워 지은이는 발만 담그고, 민준이는 수박을 더 달라고 울다가 아빠 무릎에서 잠들었지요.",
+          "cites": [
+            13
+          ]
+        },
+        {
+          "text": "튜브와 파라솔 아래에서 함께 드시던 시원한 수박 맛이 떠오르는 해운대에서의 시간이었어요.",
+          "cites": [
+            13
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "self/me",
+      "who": "mom",
+      "sentences": [
+        {
+          "text": "어머님은 1976년 가을 명동성당에서 결혼식을 올리셨고, 1988년 여름에는 해운대로 가족 피서를 다녀오셨어요.",
+          "cites": [
+            8,
+            16
+          ]
+        },
+        {
+          "text": "1999년 겨울에는 지은이의 대학 졸업식이 있었으며, 지금은 서울 마포에 살고 계셔요.",
+          "cites": [
+            26,
+            33
+          ]
+        }
+      ]
+    }
+  ],
+  "health": true
+}

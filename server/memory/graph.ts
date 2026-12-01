@@ -44,6 +44,8 @@ const edgeId = (type: GraphRelType, a: string, b: string) => `${type}:${a}->${b}
 /** Search keyword variants: Korean particles off ('해운대에서' → '해운대'), English stop words skipped. */
 const EN_STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'was', 'were', 'our', 'her', 'his', 'my', 'of', 'in', 'at', 'to', 'a', 'an', 'on']);
 const PARTICLES = ['이랑', '하고', '에서', '으로', '에게', '한테', '이', '가', '은', '는', '을', '를', '에', '랑', '의', '도', '로', '와', '과'];
+/** verb endings after a noun stem: '결혼하던' → '결혼', '졸업했던' → '졸업' */
+const VERB_ENDINGS = ['하던', '했던', '했을', '하는', '하고', '해서', '했어', '했지', '했잖아', '하던가', '할'];
 export function keywordVariants(kw: string): string[] {
   const base = kw.trim().replace(/['’]s$/i, '').replace(/[,.!?;:]+$/, '');
   const set = new Set<string>();
@@ -54,6 +56,7 @@ export function keywordVariants(kw: string): string[] {
     if (EN_STOP.has(part.toLowerCase())) continue;
     add(part.replace(/[,.!?;:]+$/, ''));
     for (const p of PARTICLES) if (part.length > p.length + 1 && part.endsWith(p)) { add(part.slice(0, -p.length)); break; }
+    for (const v of VERB_ENDINGS) if (part.length >= v.length + 2 && part.endsWith(v)) { add(part.slice(0, -v.length)); break; }
   }
   return [...set];
 }
@@ -240,6 +243,23 @@ export class BrainGraph implements MemoryGraph {
     }
     hits.sort((x, y) => y.score - x.score || y.created.localeCompare(x.created));
     return hits.slice(0, opts.limit ?? 5).map(({ created: _c, ...h }) => h);
+  }
+
+  /**
+   * Saved memories connected to any of these brain pages (link expansion: the pages a sentence resolves to → their
+   * memories), most connections first, newer first on ties. `via` is the first page that connected each memory.
+   */
+  memoriesFor(slugs: string[], o: { visibleMemoryIds?: string[] } = {}): { memoryId: string; via: GraphNode; edge: GraphEdge; count: number }[] {
+    const r = this.resolver();
+    const want = new Set(slugs.map(s => r.canon(s)?.slug ?? s));
+    if (!want.size) return [];
+    const out: { memoryId: string; via: GraphNode; edge: GraphEdge; count: number; created: string }[] = [];
+    for (const m of this.saved(o.visibleMemoryIds)) {
+      const hits = this.entities(m, r).filter(e => want.has(e.node.id));
+      if (hits.length) out.push({ memoryId: m.id, via: hits[0].node, edge: hits[0].edge, count: hits.length, created: m.createdAt });
+    }
+    out.sort((a, b) => b.count - a.count || b.created.localeCompare(a.created));
+    return out.map(({ created: _c, ...x }) => x);
   }
 
   /** Every entity name and alias in the graph (intent spotting: "is she talking about something she remembers?"). */

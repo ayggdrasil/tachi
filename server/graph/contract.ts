@@ -1,7 +1,7 @@
 // Memory graph + GBrain mirror contracts.
 //   · MemoryGraph: a view of the memory brain (server/memory/graph.ts). It stores nothing; there is no graph database.
 //   · Mirror: the optional GBrain mirror (server/graph/mirror.ts), off unless TACHI_GBRAIN_URL + TACHI_GBRAIN_TOKEN are set.
-import type { GraphDelta, GraphPath, Memory } from '../../shared/types';
+import type { GraphDelta, GraphEdge, GraphNode, GraphPath, Memory } from '../../shared/types';
 
 export interface GraphSearchHit {
   memoryId: string;
@@ -9,8 +9,8 @@ export interface GraphSearchHit {
   matched: string[];             // entity names / keywords that matched
   path: GraphPath;               // the explanation: the entity that matched → the memory
   query: string;                 // the lookup that found it (brain page + link, or the GBrain query) — shown small in the UI
-  /** Which engine found it: the memory graph (default) or the optional GBrain deep-recall mirror. */
-  via?: 'graph' | 'gbrain';
+  /** What found it: names in the memory graph (default), meaning (embeddings), or the optional GBrain deep-recall mirror. */
+  via?: 'graph' | 'semantic' | 'gbrain';
 }
 
 export interface MemoryGraph {
@@ -21,6 +21,10 @@ export interface MemoryGraph {
   subgraph(memoryIds?: string[]): GraphDelta;
   /** What one saved memory contributes (pushed to screens when it is saved or corrected). */
   memoryDelta(memory: Memory): GraphDelta;
+  /** Saved memories connected to these brain pages (link expansion). */
+  memoriesFor(slugs: string[], o?: { visibleMemoryIds?: string[] }): { memoryId: string; via: GraphNode; edge: GraphEdge; count: number }[];
+  /** The graph node for a memory. */
+  memoryNode(m: Memory): GraphNode;
   /** Every entity name and alias (intent keyword spotting). */
   nodeNames(): string[];
   stats(): { nodes: number; edges: number; engine: 'brain' };

@@ -95,6 +95,9 @@ export function createBrain(): Brain {
     getModelState: () => registry.state(),
     setActiveModel: key => registry.setActive(key),
 
+    memoryJson: (name, prompt, o = {}) => run<Record<string, unknown> | undefined>(name, () => undefined,
+      async opt => ask<Record<string, unknown>>(opt, prompt, o.maxTokens ?? 800, undefined, o.timeoutMs)),
+
     preflight: async key => {
       const st = registry.state();
       const k = key ?? st.active;

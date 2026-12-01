@@ -115,3 +115,8 @@
   .mb-h1 { font-size: 1.55em; }
   .mb-compiled, .mb-threads, .mb-links { padding: 4px 14px 10px; }
 }
+
+/* the LLM's short telling (every sentence cites its evidence) and evidence the LLM pass found */
+.mb-narrative { margin: 0 0 18px; }
+.mb-narrative p { margin: 6px 0 0; line-height: 1.65; }
+.mb-llm { margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: .78em; border: 1px dashed var(--mb-line, currentColor); opacity: .8; }

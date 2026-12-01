@@ -66,6 +66,20 @@ create table brain_links (
 create index brain_links_to on brain_links (household_id, to_slug);
 `,
   },
+  {
+    version: 2,
+    sql: `
+-- ── embeddings (meaning search): one vector per memory / brain page, int8-quantised (768 dims → 768 bytes + scale).
+-- Searched in memory over the household's working set (a household holds ~20k vectors in five years), so no vector
+-- extension is required; content_hash says when the owner's text changed and the vector must be redone.
+create table embeddings (
+  household_id text not null, kind text not null, owner_id text not null,
+  model text not null, dims int not null, content_hash text not null,
+  scale real not null, vec bytea not null, updated_at timestamptz not null default now(),
+  primary key (household_id, kind, owner_id)
+);
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;

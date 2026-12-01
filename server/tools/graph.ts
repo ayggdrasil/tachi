@@ -6,8 +6,8 @@ export const graphSearch: Tool<{ keywords: string[]; limit: number }> = {
   name: 'graph_search',
   label: '추억 그래프',
   labelEn: 'memory graph',
-  description: '어머님의 추억 그래프(장소·인물·시기·사건·감정)에서 기억을 찾습니다. Search the senior\'s memory graph by keywords '
-    + '(places, people, years/decades, events, emotions, topics). Family-facing calls only ever see memories the senior shared with the family.',
+  description: '어머님의 추억(장소·인물·시기·사건·감정, 그리고 뜻)에서 기억을 찾습니다. Search the senior\'s memories by keywords '
+    + '(places, people, years/decades, events, emotions, topics; similar meaning counts too). Family-facing calls only ever see memories the senior shared with the family.',
   audiences: ['senior', 'family'],
   inputSchema: {
     type: 'object', additionalProperties: false, required: ['keywords'],
@@ -22,8 +22,11 @@ export const graphSearch: Tool<{ keywords: string[]; limit: number }> = {
     const saved = ctx.db.memories.all().filter(m => m.status === 'saved');
     const allowed = family ? saved.filter(m => ctx.memoryVisibleToFamily(m.id)) : saved;
     if (!allowed.length) return { data: { results: [] }, summary: '추억 0건' };
-    // family-facing calls never match the names she uses for people in private conversation
-    const hits = await ctx.graph.search(args.keywords, { visibleMemoryIds: allowed.map(m => m.id), limit: args.limit + 2, level: family ? 'kin' : 'all' });
+    // family-facing calls never match the names she uses for people in private conversation, nor her brain pages by meaning
+    const opts = { visibleMemoryIds: allowed.map(m => m.id), limit: args.limit + 2, level: family ? 'kin' as const : 'all' as const };
+    const hits = ctx.recall
+      ? (await ctx.recall(args.keywords.join(' '), { ...opts, keywords: args.keywords })).hits
+      : await ctx.graph.search(args.keywords, opts);
     const byId = new Map(allowed.map(m => [m.id, m]));
     // defence in depth: re-check every hit against the allow-list even though the store already filtered
     const results = hits.filter(h => byId.has(h.memoryId)).slice(0, args.limit).map(h => {

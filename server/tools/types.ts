@@ -2,6 +2,7 @@
 import type { PrivacyCategory, PrivacySettings, User } from '../../shared/types';
 import type { Db } from '../db';
 import type { MemoryGraph } from '../graph/contract';
+import type { Recall } from '../memory/recall';
 import type { JSONSchema } from './validate';
 
 export type ToolAudience = 'senior' | 'family';
@@ -33,6 +34,8 @@ export interface ToolContext {
   now: () => Date;
   db: Db;
   graph: MemoryGraph;
+  /** hybrid recall (names, resolved pages, time, meaning); the tool falls back to graph search without it */
+  recall?: Recall;
   privacy: () => PrivacySettings;
   /** live check of the per-memory visibility rule (status saved + family visibility + memory category public) */
   memoryVisibleToFamily: (memoryId: string) => boolean;

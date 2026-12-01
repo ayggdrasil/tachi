@@ -29,5 +29,6 @@ export async function resetDemo(locale?: Locale): Promise<void> {
   } finally {
     ctx.resetting = false;
   }
+  ctx.embeddings?.backfill(); // the new seed's memories and pages
   ctx.io?.emit('reset');
 }

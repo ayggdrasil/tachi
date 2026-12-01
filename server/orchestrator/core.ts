@@ -486,6 +486,7 @@ export function rotateUploadedPhoto(m: Memory): boolean {
   }
   try { emitGraphDelta(ctx.graph.memoryDelta(m), m); } catch (e) { warn('graph photo update failed:', e); }
   ctx.mirror.upsertMemory(m);
+  ctx.embeddings?.touchMemory(m.id);
   return true;
 }
 

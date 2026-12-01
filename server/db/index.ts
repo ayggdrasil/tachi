@@ -14,6 +14,7 @@ import { DOC_TABLES, migrate, type DocTable } from './schema';
 import { openSql, type Sql } from './sql';
 import { WriteQueue } from './queue';
 import { int, json, str, ts } from './cols';
+import { VectorRepo, int8From, type VectorKind } from './vectors';
 
 const clone = <T>(x: T): T => structuredClone(x);
 
@@ -153,6 +154,8 @@ export interface Db {
   kv: KV;
   /** the memory brain's pages, evidence and links */
   brain: BrainStore;
+  /** embedding vectors of memories and brain pages (meaning search) */
+  vectors: VectorRepo;
   /** everything queued so far is durable in Postgres */
   flush(): Promise<void>;
   /** queue health (writes committed, pending, dropped) */
@@ -202,6 +205,10 @@ export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise
       .map(r => ({ ...r.data, id: Number(r.id) })),
   });
 
+  const vectors = new VectorRepo(q, household, (await sql.query<{ kind: VectorKind; owner_id: string; model: string; dims: number; content_hash: string; scale: number; vec: Uint8Array }>(
+    'select kind, owner_id, model, dims, content_hash, scale, vec from embeddings where household_id = $1', [household]))
+    .map(r => ({ kind: r.kind, ownerId: r.owner_id, model: r.model, dims: Number(r.dims), hash: r.content_hash, scale: Number(r.scale), vec: int8From(r.vec) })));
+
   const db: Db = {
     household, sql,
     users: docs.users as unknown as Doc<User>,
@@ -216,6 +223,7 @@ export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise
     reminders: docs.reminders as unknown as Doc<Reminder>,
     kv,
     brain,
+    vectors,
     flush: () => q.flush(),
     writeStats: () => ({ written: q.written, pending: q.pending, dropped: q.dropped, lastError: q.lastError }),
     wipe() {
@@ -223,6 +231,7 @@ export async function openDb(dataDir: string, opts: OpenDbOptions = {}): Promise
       messages.clearMemory(); q.push('delete from messages where household_id = $1', [household]);
       kv.clearMemory(); q.push('delete from kv where household_id = $1', [household]);
       brain.wipe();
+      vectors.clearMemory(); q.push('delete from embeddings where household_id = $1', [household]);
     },
     async close() { await q.close(); await sql.close(); },
   };

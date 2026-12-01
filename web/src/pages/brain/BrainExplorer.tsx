@@ -253,6 +253,18 @@ function PageView({ view, requested, onOpen, showMd, setShowMd, narrow, flash }:
       {showMd ? <pre className="mb-md">{view.markdown}</pre> : (
         <>
           {p.summary && <blockquote className="mb-summary">{p.summary}</blockquote>}
+          {p.narrative && p.narrative.sentences.length > 0 && (
+            <section className="mb-narrative" aria-label={t('narrative')}>
+              <div className="mb-sec-head"><h2>{t('narrative')}</h2><span className="mb-faint">{t('narrativeHint')}</span></div>
+              <p>
+                {p.narrative.sentences.map((s, i) => (
+                  <span key={i}>{s.text}{s.cites.slice(0, 4).map(c => (
+                    <button key={c} className={`mb-cite${hot === c ? ' mb-on' : ''}`} onClick={() => cite(c)} aria-label={t('cite', { n: c })}>{c}</button>
+                  ))}{' '}</span>
+                ))}
+              </p>
+            </section>
+          )}
           <section className="mb-compiled" aria-label={t('compiled')}>
             <div className="mb-sec-head"><h2>{t('compiled')}</h2><span className="mb-faint">{t('compiledHint')}</span></div>
             {p.compiled.map(s => (
@@ -319,7 +331,7 @@ function Entry({ e, hot, onHover }: { e: TimelineEntry; hot: boolean; onHover: (
     <li data-e={e.id} className={`mb-entry mb-src-${e.source.kind}${hot ? ' mb-on' : ''}`} onMouseEnter={() => onHover(e.id)} onMouseLeave={() => onHover(null)}>
       <span className="mb-entry-id">{e.id}</span>
       <span className="mb-entry-main">
-        <span className="mb-entry-head"><b>{date}</b> <span className="mb-srcl">{t(`src.${e.source.kind}` as BKey)}</span>{e.corrects ? <span className="mb-fix">✓</span> : null}</span>
+        <span className="mb-entry-head"><b>{date}</b> <span className="mb-srcl">{t(`src.${e.source.kind}` as BKey)}</span>{e.method === 'llm' ? <span className="mb-llm">{t('llm')}</span> : null}{e.corrects ? <span className="mb-fix">✓</span> : null}</span>
         <span>{e.summary}</span>
         {quote && <q>{quote}</q>}
       </span>

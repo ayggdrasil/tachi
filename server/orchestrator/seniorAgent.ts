@@ -1,4 +1,5 @@
 // LLM-driven 1:1 conversation with the senior: the model talks, the orchestrator validates and executes its actions.
+import { looksLikeRemembering } from '../memory/recall';
 import { SENIOR_ID, TACHI_ID } from '../../shared/constants';
 import type { ID, Memory, Room } from '../../shared/types';
 import type { AgentMemory, ChatTurn, MemoryDraft, SeniorAgentAction, SeniorAgentInput } from '../brain/contract';
@@ -116,14 +117,11 @@ function brainContext(message: string, mayAsk: boolean): string[] {
 async function gatherMemories(message: string): Promise<AgentMemory[]> {
   const saved = ctx.db.memories.all().filter(m => m.status === 'saved' && m.ownerId === SENIOR_ID);
   const picked = new Map<ID, Memory>();
-  // brain-first: '영감' in her message searches the graph as '박영수'
-  const kws = [...new Set([...brainTerms(message), ...keywordsOf(message)])];
-  if (kws.length) {
-    let hits = await ctx.graph.search(kws, { limit: 3 }).catch(() => []);
-    // nothing by name in the graph: let the optional GBrain mirror suggest memories by free text ([] when it is off)
-    if (!hits.some(h => ctx.db.memories.get(h.memoryId)?.status === 'saved')) hits = await ctx.mirror.deepRecall(message, { limit: 3 });
-    for (const h of hits) { const m = ctx.db.memories.get(h.memoryId); if (m?.status === 'saved') picked.set(m.id, m); }
-  }
+  // hybrid recall (brain-first names, resolved pages, time); meaning only when it sounds like remembering
+  try {
+    const r = await ctx.recall(message, { keywords: keywordsOf(message), limit: 3, semantic: looksLikeRemembering(message) ? 'auto' : 'never' });
+    for (const h of r.hits) { const m = ctx.db.memories.get(h.memoryId); if (m?.status === 'saved' && m.ownerId === SENIOR_ID) picked.set(m.id, m); }
+  } catch (e) { warn('recall for the agent failed (it still gets her recent memories):', e); }
   const pm = getProactiveMemory();
   const pmem = pm ? ctx.db.memories.get(pm.memoryId) : undefined;
   if (pmem?.status === 'saved') picked.set(pmem.id, pmem);

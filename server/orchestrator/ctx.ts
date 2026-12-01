@@ -3,6 +3,9 @@ import type { Server, Socket } from 'socket.io';
 import type { Brain } from '../brain/contract';
 import type { MemoryGraph, Mirror } from '../graph/contract';
 import type { MemoryBrain } from '../memory/index';
+import type { Embedder } from '../memory/embedder';
+import type { EmbeddingWorker } from '../memory/embedIndex';
+import type { Recall } from '../memory/recall';
 import type { Db } from '../db';
 import type { ClientToServerEvents, ID, ServerToClientEvents } from '../../shared/types';
 
@@ -17,6 +20,10 @@ export interface Ctx {
   graph: MemoryGraph;
   /** the optional GBrain mirror (no-op unless TACHI_GBRAIN_URL / TACHI_GBRAIN_TOKEN) */
   mirror: Mirror;
+  /** meaning vectors: the provider, the background worker that keeps memories and pages embedded, hybrid recall */
+  embedder: Embedder;
+  embeddings: EmbeddingWorker;
+  recall: Recall;
   /** the senior's memory brain (GBrain-style pages: compiled truth + timeline), rebuilt from the record on seed */
   memory: MemoryBrain;
   brain: Brain;

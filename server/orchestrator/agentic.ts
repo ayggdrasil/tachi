@@ -37,7 +37,7 @@ export function liveModelActive(): boolean {
 
 function toolContext(audience: ToolAudience, callerId: string, notices: ToolNotice[]): ToolContext {
   return {
-    audience, callerId, seniorId: SENIOR_ID, now: () => now(), db: ctx.db, graph: ctx.graph,
+    audience, callerId, seniorId: SENIOR_ID, now: () => now(), db: ctx.db, graph: ctx.graph, recall: ctx.recall,
     privacy: getPrivacy, memoryVisibleToFamily: id => memoryVisibleToFamily(ctx.db.memories.get(id)), users: () => ctx.db.users.all(),
     notify: n => notices.push(n),
   };

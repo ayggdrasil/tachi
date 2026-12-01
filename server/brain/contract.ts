@@ -222,6 +222,11 @@ export interface Brain {
   recallReply(memory: Memory, query: string, senior: User): Promise<AIResult<string>>;
   /** Small talk / health log acknowledgements in the senior room. */
   seniorChat(history: ChatTurn[], text: string, senior: User): Promise<AIResult<{ reply: string; quickReplies: string[]; category: PrivacyCategory; observation?: SeniorObservation }>>;
+  /**
+   * A JSON task for the memory brain (extraction from her message, a page's narrative), on the active live model.
+   * `value` is undefined offline, on the demo brain or on any failure; the memory brain re-checks whatever comes back.
+   */
+  memoryJson?(name: string, prompt: { system: string; user: string }, o?: { maxTokens?: number; timeoutMs?: number }): Promise<AIResult<Record<string, unknown> | undefined>>;
   /** Quick provider health check for the active (or given) model: tiny prompt, short deadline. */
   preflight(key?: ModelKey): Promise<{ key: ModelKey; ok: boolean; latencyMs: number; error?: string }>;
 

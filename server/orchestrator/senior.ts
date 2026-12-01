@@ -165,6 +165,7 @@ export async function commitMemory(room: Room, mem: Memory, ai: { model: string;
   let delta: GraphDelta = { nodes: [], edges: [] };
   try { delta = ctx.graph.memoryDelta(mem); } catch (e) { warn('graph delta failed (memory is saved):', e); }
   ctx.mirror.upsertMemory(mem);
+  ctx.embeddings?.touchMemory(mem.id);
   for (const p of mem.people) if (p.relation) ctx.mirror.linkFamily(p.name, p.relation, senior().name);
   emitMemory(mem);
   emitGraphDelta(delta, mem);
@@ -275,7 +276,7 @@ export async function postRecallCard(roomId: ID, mem: Memory, text: string, ai?:
     kind: 'recall_card', text,
     payload: {
       type: 'recall_card', memoryId: mem.id, memory: mem, matched: hit?.matched ?? [], path: hit?.path ?? { nodes: [], edges: [] },
-      query: hit?.query, alternatives: extra.alternatives ?? [],
+      query: hit?.query, alternatives: extra.alternatives ?? [], via: hit?.via ?? 'graph',
     },
     meta: memMeta(mem.id),
   }, ai);
@@ -443,13 +444,11 @@ export async function skipShare(roomId: ID, memoryId: ID, opts: { quiet?: boolea
 // ── 4.3 recall ──────────────────────────────────────────────────────────────
 async function doRecall(room: Room, text: string, keywords: string[]): Promise<void> {
   clearProactiveMemory();
-  const said = keywords.length ? keywords : text.split(/[\s,.!?]+/).filter(w => w.length > 1);
-  // brain-first: what she calls people ('영감', '그이') becomes the names the graph knows ('박영수')
-  const kws = [...new Set([...brainTerms(text), ...said])];
   const saved = (h: { memoryId: ID }) => ctx.db.memories.get(h.memoryId)?.status === 'saved';
-  let hits = (await ctx.graph.search(kws.length ? kws : [text], { limit: 5 })).filter(saved);
-  // nothing in the graph by name: ask the optional GBrain mirror (free-text / semantic recall); [] when it is off
-  if (!hits.length) hits = (await withTyping(room.id, () => ctx.mirror.deepRecall(text, { limit: 3 }))).filter(saved);
+  // hybrid recall: her words for people ('영감' → 박영수), the pages her sentence resolves to, the time she names, and —
+  // only when names are not enough — meaning ('차가운 바다' → the 해운대 summer); the GBrain mirror last, if it is on
+  const r = await withTyping(room.id, () => ctx.recall(text, { keywords, limit: 5 }));
+  const hits = r.hits.filter(saved);
   const best = hits[0];
   const mem = best && ctx.db.memories.get(best.memoryId);
   if (!best || !mem) {

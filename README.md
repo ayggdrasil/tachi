@@ -166,6 +166,12 @@ TACHI_PG_POOL=8                                     # connection pool size
 
 Migrations run at boot. A second process for the same household is refused (Postgres advisory lock). `Ctrl-C` / `SIGTERM` saves every pending write before exiting.
 
+### Meaning search and the LLM passes (with a Gemini key)
+
+- **Recall by meaning.** Memories and brain pages are embedded in the background (`gemini-embedding-001`, 768 dims, int8 in Postgres, searched in memory). Recall fuses names, the pages her sentence resolves to, time phrases and meaning; the embedding call is made only when names do not settle it. “차가운 바다 기억나?” finds the 해운대 summer.
+- **After the reply** Gemini Flash adds what the rules missed in her message (kept only when its quote is her exact words) and writes a short telling of each changed page (every sentence cites its evidence; family get one written from family-visible evidence only). Health sentences are never sent.
+- Off without a key, on the demo brain, or with `TACHI_EMBEDDINGS=off`. See [docs/memory/ARCHITECTURE.md §10.3](docs/memory/ARCHITECTURE.md).
+
 ### Real LLMs (optional)
 
 **Gemini is the default model.** With `GEMINI_API_KEY` set, Tachi runs on **Gemini Flash** (Gemini Pro is one click away in the Director console). Easiest: paste a key in the **AI model** card on <http://localhost:4100> (see [For judges](#for-judges)). Or copy `.env.example` to `.env` (gitignored) and fill it in:

@@ -22,6 +22,7 @@ export function renderMarkdown(p: BrainPage, timeline: TimelineEntry[], links: {
   const cite = (ids: number[]) => (ids.length ? ' ' + ids.slice(0, 4).map(i => `[${i}]`).join('') : '');
   const body: string[] = [`# ${p.title}`, ''];
   if (p.summary) body.push(`> ${p.summary}`, '');
+  if (p.narrative?.sentences.length) body.push(p.narrative.sentences.map(s => `${s.text}${cite(s.cites)}`).join(' '), '');
   for (const s of p.compiled) {
     body.push(`## ${s.heading}`, '');
     for (const l of s.lines) body.push(`- ${l.ref ? `[${l.text}](${pre}${l.ref})` : l.text}${cite(l.cites)}`);
@@ -42,7 +43,7 @@ export function renderMarkdown(p: BrainPage, timeline: TimelineEntry[], links: {
 
 export function timelineLine(e: TimelineEntry, locale: Locale): string {
   const date = e.toldAt.slice(0, 10);
-  const src = mt(locale, `src.${e.source.kind}` as MKey);
+  const src = mt(locale, `src.${e.source.kind}` as MKey) + (e.method === 'llm' ? ` · ${mt(locale, 'src.llm')}` : '');
   const summary = e.summary.replace(/[.。]\s*$/, '');
   const quote = e.quote && !e.summary.includes(e.quote) ? ` “${e.quote}”` : '';
   return `- **${date}** | ${src} — ${summary}.${quote} [${e.id}]`;

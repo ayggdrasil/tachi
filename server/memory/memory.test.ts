@@ -40,11 +40,20 @@ function harness(locale: Locale = 'ko', mems: Memory[] = KO_MEMS()) {
     clock = new Date(clock.getTime() + 60_000);
     const msg = { id: `m${++n}`, text, createdAt: clock.toISOString() };
     msgs.push(msg);
+    const r = brain.ingestMessage({ text, msgId: msg.id, userId: 'mom', at: msg.createdAt });
+    brain.settle(); // a whole turn: evidence before the reply, compiled truth right after it
+    return r;
+  };
+  /** only the part before Tachi's reply */
+  const hear = (text: string) => {
+    clock = new Date(clock.getTime() + 60_000);
+    const msg = { id: `m${++n}`, text, createdAt: clock.toISOString() };
+    msgs.push(msg);
     return brain.ingestMessage({ text, msgId: msg.id, userId: 'mom', at: msg.createdAt });
   };
   const tick = (ms: number) => { clock = new Date(clock.getTime() + ms); };
   const md = (slug: string, viewer = 'mom') => brain.view(slug, viewer)?.markdown ?? '';
-  return { brain, mems, say, tick, md, changes, done: () => undefined };
+  return { brain, mems, say, hear, tick, md, changes, done: () => undefined };
 }
 
 test('signal detector: facts, episodes, corrections, names; health and small talk are never evidence', () => {
@@ -153,6 +162,27 @@ test('a different year in passing is a contradiction to ask about; her correctio
   assert.ok(!page.threads.some(t => t.kind === 'contradiction'), 'resolved by her correction');
   assert.match(h.md('memories/mem-haeundae-1988'), /- 1986년 여름 \(1980년대\) \(앞서 1988년, 1987년이라고도 하셨어요\)/);
   assert.match(h.md('memories/mem-haeundae-1988'), /연도를 1986년으로 바로잡아 주셨어요/);
+  h.done();
+});
+
+test('before the reply only evidence is written; this message\'s pages are rewritten for the reply, the rest right after', async () => {
+  const h = harness();
+  h.brain.rebuild();
+  h.changes.length = 0;
+  const self0 = h.brain.store.page('self/me')!.compiledAt;
+  h.tick(60_000);
+  h.hear('해운대 간 게 1987년이었나 그랬지');
+  assert.ok(h.brain.unsettled, 'compiled truth waits');
+  assert.equal(h.changes.length, 0, 'no screen push before the reply');
+  assert.equal(h.brain.store.page('self/me')!.compiledAt, self0, 'her own page (it summarises everything) is not rewritten before the reply');
+  // the reply asks about it right away: the page this message is about is rewritten for the context
+  const ctx = h.brain.context('해운대 간 게 1987년이었나 그랬지', { offerThread: true });
+  assert.equal(ctx.thread?.id, 'memories/mem-haeundae-1988#contradiction:year');
+  assert.equal(h.brain.store.page('self/me')!.compiledAt, self0);
+  await new Promise(r => setTimeout(r, 5)); // after the reply
+  assert.ok(!h.brain.unsettled);
+  assert.ok(h.changes.some(c => c.why === 'chat' && c.slugs.includes('memories/mem-haeundae-1988')), 'screens hear about it once settled');
+  assert.notEqual(h.brain.store.page('self/me')!.compiledAt, self0);
   h.done();
 });
 

@@ -166,7 +166,7 @@ export interface RecallCardPayload {
   path: GraphPath;              // e.g. 불국사 ←TAKEN_AT− 기억 −APPEARS_IN← 박영수
   query?: string;               // the lookup that found it (brain page + link, or the GBrain query), shown small under the card
   alternatives: { memoryId: ID; title: string }[];
-  via?: 'graph' | 'gbrain';     // 'gbrain': found by the optional GBrain deep-recall mirror (no graph path; query holds the gbrain query)
+  via?: 'graph' | 'semantic' | 'gbrain'; // 'semantic': found by meaning (embeddings); 'gbrain': the optional GBrain mirror (no graph path; query holds its query)
 }
 
 export interface TripStop {

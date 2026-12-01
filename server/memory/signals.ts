@@ -21,7 +21,7 @@ export interface Signal {
 
 export interface KnownPerson { name: string; relation?: string; aliases: string[] }
 
-const HEALTH_RE = /혈압|약\s*(?:먹|드|챙)|복용|병원|아프|수면|잠을|두통|어지러|맥박|blood pressure|\bpills?\b|medicat|hospital|\bsleep\b|dizzy|\bpain\b/i;
+export const HEALTH_RE = /혈압|약\s*(?:먹|드|챙)|복용|병원|아프|수면|잠을|두통|어지러|맥박|blood pressure|\bpills?\b|medicat|hospital|\bsleep\b|dizzy|\bpain\b/i;
 const SMALL_RE = /^(?:응|네|예|아니|그래|좋아|고마워|고맙|안녕|잘\s*자|알겠|ok|okay|yes|no|thanks?|thank you|hi|hello|bye)[\s.!?~요]*$/i;
 const PAST_KO = /(었|았|였|했|겠)(어|지|다|네|죠|어요|지요|습니다|더라|는데|고)|던\s|던$|그때|옛날|시절|적에|때는|때\s|무렵|이었|였지/;
 /** Past tense in Korean: the listed endings, or any syllable ending in ㅆ before an ending (갔지, 차가웠지, 일하셨어) — except 있다. */
@@ -49,7 +49,7 @@ const EVENTS_EN: [RegExp, string][] = [
 ];
 const RELATIONS_EN = ['husband', 'wife', 'daughter', 'son', 'daughter-in-law', 'son-in-law', 'granddaughter', 'grandson', 'mother', 'father', 'sister', 'brother', 'friend', 'teacher', 'neighbor'];
 
-const NOT_NAMES = new Set([
+export const NOT_NAMES = new Set([
   '사람', '동생', '남편', '아들', '선생', '이웃', '시장', '동네', '가족', '형님', '학생', '손님', '영감', '식구', '친척', '사촌', '조카', '손자', '아이',
   '우리', '그것', '이것', '저것', '거기', '여기', '저기', '마음', '얼굴', '기억', '생각', '사진', '그날', '오늘', '어제', '내일', '시절', '처음', '바다',
   '수박', '동창', '장남', '차남', '막내', '큰집', '부모', '선배', '후배', '주인', '할멈', '양반', '그이', '신랑', '색시', '총각', '처녀', '애들', '어른',

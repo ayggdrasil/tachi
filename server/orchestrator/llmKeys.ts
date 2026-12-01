@@ -109,6 +109,7 @@ async function connect(provider: unknown, rawKey: unknown, remember: boolean): P
     if (r.ok) {
       ctx.brain.setActiveModel(k);
       publish();
+      if (provider === 'gemini') ctx.embeddings?.backfill(); // meaning search can start now
       let saved = false;
       if (remember) {
         try { writeEnvVar(envName, key); saved = true; } catch (e) { warn('could not write .env:', e instanceof Error ? e.message : e); }

@@ -27,7 +27,8 @@ import { log, warn } from '../util/misc';
 import type { Locale, ModelKey } from '../../shared/types';
 import type { AddressInfo } from 'node:net';
 import { mountBook, type MountOptions } from '../book/routes';
-import { createMemoryBrain, createMemoryGraph } from './memoryBrain';
+import { createMeaning, createMemoryBrain, createMemoryGraph } from './memoryBrain';
+import type { Embedder } from '../memory/embedder';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -47,6 +48,8 @@ export interface AppOptions {
   brain?: Brain;
   /** Memory Book options (tests: fake LLM, clock, ops key, no ticker) */
   book?: Partial<Pick<MountOptions, 'llm' | 'now' | 'opsKey' | 'tickMs'>>;
+  /** inject the embedding provider (tests); defaults to Gemini when a key is configured */
+  embedder?: Embedder;
 }
 
 export async function createApp(opts: AppOptions = {}) {
@@ -67,7 +70,8 @@ export async function createApp(opts: AppOptions = {}) {
   });
   ctx.memory = createMemoryBrain();
   ctx.graph = createMemoryGraph();
-  ctx.mirror = createMirror({ memories: () => ctx.db.memories.all(), memoryNode: m => ctx.graph.memoryDelta(m).nodes[0] });
+  ctx.mirror = createMirror({ memories: () => ctx.db.memories.all(), memoryNode: m => ctx.graph.memoryNode(m) });
+  Object.assign(ctx, createMeaning(opts.embedder));
   ctx.lanUrls = lanUrls(port);
   ctx.resetting = false;
   ctx.mirror.start();
@@ -90,9 +94,13 @@ export async function createApp(opts: AppOptions = {}) {
     // an existing database from before the memory brain (or after a crash mid-reset): build it from the record once.
     // The graph needs nothing: it is drawn from the brain and the record.
     if (ctx.memory.store.counts().pages === 0) { try { ctx.memory.rebuild(); } catch (e) { warn('memory brain rebuild failed:', e); } }
+    // pages whose newest evidence never got compiled (the process stopped between the two): rewrite them now
+    else { try { ctx.memory.settleStale(); } catch (e) { warn('memory brain settle failed:', e); } }
     // GBrain switched on for an existing database: copy the memories over once (background, never blocks boot)
     void ctx.mirror.backfill(saved, senior().name);
   }
+  // meaning vectors for anything not embedded yet (background; nothing is sent without a Gemini key)
+  ctx.embeddings.backfill();
   const demo = ctx.db.kv.get<import('../../shared/types').DemoState>('demo');
   syncClock(0); // the virtual clock never survives a restart
   if (demo) ctx.db.kv.set('demo', { ...demo, clockOffsetMinutes: 0, lanUrls: ctx.lanUrls, locale: boot.locale });
@@ -214,6 +222,7 @@ export async function createApp(opts: AppOptions = {}) {
     ctx.gen++;
     await io.close();
     if (server.listening) await new Promise<void>(r => server.close(() => r()));
+    try { ctx.memory?.settle(); } catch { /* compiled truth is derived: rewritten at next boot */ }
     try { await ctx.db.close(); } catch { /* already closed */ }
   };
   if (!opts.quiet) log('app ready');
