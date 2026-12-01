@@ -3,10 +3,16 @@
 import { SENIOR_ID, SENIOR_ROOM_ID } from '../../shared/constants';
 import type { ID, Memory } from '../../shared/types';
 import { MemoryBrain, type MemoryPatch } from '../memory/index';
+import { BrainGraph } from '../memory/graph';
 import { ctx } from './ctx';
 import { emitGraphDelta, emitMemory, forViewers, isStale, memoryVisibleToFamily, now, seesAll, senior, viewerIsKin } from './core';
 import { getLocale } from './locale';
 import { uid, warn } from '../util/misc';
+
+/** The memory graph the screens and recall use: drawn from the brain (ctx.memory) and the record, never stored. */
+export function createMemoryGraph(): BrainGraph {
+  return new BrainGraph(() => ctx.memory?.store, { locale: getLocale, senior, memories: () => ctx.db.memories.all() });
+}
 
 export function createMemoryBrain(): MemoryBrain {
   return new MemoryBrain(ctx.db.brain, {
@@ -42,9 +48,9 @@ function pushUpdate(slugs: string[], why: string): void {
 
 /** Brain pages replace the GBrain mirror's plain pages (same slugs), rendered in GBrain format. No-op without GBrain. */
 function mirror(slugs: string[]): void {
-  if (!ctx.graph.mirrorStatus()) return;
-  const pages = slugs.map(s => ctx.memory.mirrorPage(s, ctx.graph.mirrorPrefix())).filter((p): p is NonNullable<typeof p> => !!p);
-  if (pages.length) ctx.graph.mirrorPages(pages);
+  if (!ctx.mirror?.status()) return;
+  const pages = slugs.map(s => ctx.memory.mirrorPage(s, ctx.mirror.prefix())).filter((p): p is NonNullable<typeof p> => !!p);
+  if (pages.length) ctx.mirror.putPages(pages);
 }
 
 /**
@@ -73,9 +79,10 @@ export async function applyMemoryPatch(p: MemoryPatch): Promise<Memory | undefin
   if (p.patch.place && m.place && p.patch.place !== m.place) next.title = m.title.split(m.place).join(p.patch.place);
   if (JSON.stringify(next) === JSON.stringify(m)) return m;
   ctx.db.memories.put(next);
-  try { const d = await ctx.graph.upsertMemory(next); emitGraphDelta(d, next); } catch (e) { warn('graph update after correction failed:', e); }
+  ctx.memory.ingestMemory(next); // first: the graph below is drawn from the brain
   emitMemory(next);
-  ctx.memory.ingestMemory(next);
+  try { emitGraphDelta(ctx.graph.memoryDelta(next), next); } catch (e) { warn('graph update after correction failed:', e); }
+  ctx.mirror.upsertMemory(next);
   return next;
 }
 

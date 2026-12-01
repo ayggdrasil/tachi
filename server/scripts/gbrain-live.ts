@@ -26,9 +26,9 @@ const gb = new GbrainClient(url, token);
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tachi-gbrain-live-'));
 const { listen, close, ctx } = await createApp({ port: 0, dataDir, paceMs: 30, quiet: true, locale: 'ko' }); // Korean seed: the phrases below
 const port = await listen(0);
-await ctx.graph.flushMirror();
+await ctx.mirror.flush();
 console.log(`gbrain live check: ${url}  prefix=${prefix}/  graph=${ctx.graph.engine}  model=${ctx.brain.getModelState().active}`);
-check(ctx.graph.mirrorStatus()?.state === 'ok', `mirror healthy (${ctx.graph.mirrorStatus()?.lastError ?? 'ok'})`);
+check(ctx.mirror.status()?.state === 'ok', `mirror healthy (${ctx.mirror.status()?.lastError ?? 'ok'})`);
 
 const listed = await gb.call<{ slug: string }[]>('list_pages', { slug_prefix: `${prefix}/memories/`, limit: 20 }, 10000);
 check(listed.length === 3, `3 seeded memories mirrored as pages (${listed.map(p => p.slug).join(', ')})`);
@@ -54,13 +54,13 @@ async function recall(text: string): Promise<RecallCardPayload | undefined> {
 }
 
 const g = await recall('해운대 기억나?');
-check(g?.memoryId === 'mem-haeundae-1988' && g.via === 'graph' && !!g.cypher?.startsWith('MATCH'), `graph recall stays on Kùzu (${g?.via}, ${g?.cypher})`);
+check(g?.memoryId === 'mem-haeundae-1988' && g.via === 'graph' && !!g.query?.includes('brain_pages'), `graph recall stays on the memory graph (${g?.via}, ${g?.query})`);
 const d = await recall('차가운 바다 기억나?');
-check(d?.memoryId === 'mem-haeundae-1988' && d.via === 'gbrain', `free-text recall found by GBrain (${d?.via}: ${d?.cypher})`);
+check(d?.memoryId === 'mem-haeundae-1988' && d.via === 'gbrain', `free-text recall found by GBrain (${d?.via}: ${d?.query})`);
 
 sock.close();
-await ctx.graph.clear();
-await ctx.graph.flushMirror();
+ctx.mirror.clear();
+await ctx.mirror.flush();
 const left = await gb.call<unknown[]>('list_pages', { slug_prefix: `${prefix}/`, limit: 5 }, 10000);
 check(Array.isArray(left) && left.length === 0, 'cleanup: every page under the throwaway prefix soft-deleted');
 await close();

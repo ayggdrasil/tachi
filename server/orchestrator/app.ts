@@ -12,7 +12,7 @@ import QRCode from 'qrcode';
 import { nanoid } from 'nanoid';
 import { Server } from 'socket.io';
 import { createBrain } from '../brain/index';
-import { createGraphStore } from '../graph/index';
+import { createMirror } from '../graph/mirror';
 import { openDb } from '../db';
 import { seed } from '../db/seed';
 import { ctx, type IO } from './ctx';
@@ -27,7 +27,7 @@ import { log, warn } from '../util/misc';
 import type { Locale, ModelKey } from '../../shared/types';
 import type { AddressInfo } from 'node:net';
 import { mountBook, type MountOptions } from '../book/routes';
-import { createMemoryBrain } from './memoryBrain';
+import { createMemoryBrain, createMemoryGraph } from './memoryBrain';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -63,14 +63,16 @@ export async function createApp(opts: AppOptions = {}) {
 
   Object.assign(ctx, {
     io, db: await openDb(dataDir), dataDir, rootDir: ROOT, paceMs: opts.paceMs ?? Number(process.env.TACHI_PACE_MS || 800),
-    brain: opts.brain ?? createBrain(), graph: createGraphStore({ dataDir }),
+    brain: opts.brain ?? createBrain(),
   });
   ctx.memory = createMemoryBrain();
+  ctx.graph = createMemoryGraph();
+  ctx.mirror = createMirror({ memories: () => ctx.db.memories.all(), memoryNode: m => ctx.graph.memoryDelta(m).nodes[0] });
   ctx.lanUrls = lanUrls(port);
   ctx.resetting = false;
-  await ctx.graph.init();
+  ctx.mirror.start();
   // the GBrain mirror writes the brain's richer page (compiled truth + timeline) wherever one exists
-  ctx.graph.setMirrorPageSource(slug => ctx.memory.mirrorPage(slug, ctx.graph.mirrorPrefix())?.content);
+  ctx.mirror.setPageSource(slug => ctx.memory.mirrorPage(slug, ctx.mirror.prefix())?.content);
   (ctx as unknown as { __guarded?: boolean }).__guarded = false;
   installGuards();
 
@@ -80,20 +82,16 @@ export async function createApp(opts: AppOptions = {}) {
   if (!ctx.db.users.all().length) await seed(boot.locale);
   else if (boot.reseed) { // the stored data is in another language: switch it
     ctx.db.wipe();
-    try { await ctx.graph.clear(); } catch (e) { warn('graph clear failed:', e); }
+    ctx.mirror.clear();
     applyLocale(boot.locale);
     await seed(boot.locale);
   } else {
     const saved = ctx.db.memories.all().filter(x => x.status === 'saved');
-    let rebuilt = false;
-    try {
-      const st = await ctx.graph.stats();
-      if (st.nodes === 0) { for (const m of saved) await ctx.graph.upsertMemory(m); rebuilt = true; } // also mirrored to GBrain
-    } catch (e) { warn('graph rebuild failed:', e); }
+    // an existing database from before the memory brain (or after a crash mid-reset): build it from the record once.
+    // The graph needs nothing: it is drawn from the brain and the record.
+    if (ctx.memory.store.counts().pages === 0) { try { ctx.memory.rebuild(); } catch (e) { warn('memory brain rebuild failed:', e); } }
     // GBrain switched on for an existing database: copy the memories over once (background, never blocks boot)
-    if (!rebuilt) void ctx.graph.backfillMirror(saved, senior().name);
-    // an existing database from before the memory brain (or after a crash mid-reset): build it from the record once
-    if (rebuilt || ctx.memory.store.counts().pages === 0) { try { ctx.memory.rebuild(); } catch (e) { warn('memory brain rebuild failed:', e); } }
+    void ctx.mirror.backfill(saved, senior().name);
   }
   const demo = ctx.db.kv.get<import('../../shared/types').DemoState>('demo');
   syncClock(0); // the virtual clock never survives a restart
@@ -160,13 +158,13 @@ export async function createApp(opts: AppOptions = {}) {
       const dirKey = process.env.TACHI_DIRECTOR_KEY;
       const seniorKey = process.env.TACHI_SENIOR_KEY;
       const full = dirKey ? req.query.key === dirKey : seniorKey ? req.query.key === seniorKey : false; // ?as=director alone never unlocks the private graph
-      if (full) { res.json(await ctx.graph.subgraph()); return; }
+      if (full) { res.json(ctx.graph.subgraph()); return; }
       const ids = ctx.db.memories.all().filter(memoryVisibleToFamily).map(m => m.id);
-      res.json(ids.length ? await ctx.graph.subgraph(ids) : { nodes: [], edges: [] });
+      res.json(ids.length ? ctx.graph.subgraph(ids) : { nodes: [], edges: [] });
     } catch (e) { res.status(500).json({ error: String(e) }); }
   });
   app.get('/api/status', (_req, res) => {
-    const mirror = ctx.graph.mirrorStatus();
+    const mirror = ctx.mirror.status();
     res.json({
       ok: true, graphEngine: ctx.graph.engine, model: ctx.brain.getModelState().active,
       // health only: this endpoint is open on the LAN, and URLs / error texts can carry slugs (names); details go to the server log

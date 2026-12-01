@@ -125,8 +125,8 @@ Run the same three commands as above (`git clone …`, `npm install`, `npm run d
 - The key card only appears in a browser on the machine running the server. Phones on the same Wi-Fi, tunnels and other websites can't read or change the key.
 - Prefer a file? Create `.env` in the project folder with `ANTHROPIC_API_KEY=...` or `OPENAI_API_KEY=...` and run `npm run demo` again.
 
-- 📷 → 💬 → 🕸 **Photo interview → memory graph.** The senior shares an old photo; Tachi asks short, warm questions (언제? 어디? 누구와? 기억나는 일?) and stores place, era, people, event, emotions and keywords in an embedded **Kùzu graph DB**.
-- 🔎 **Keyword recall.** Later, one word (“불국사”) is enough — Tachi walks the graph and brings the memory back with the photo and the matching path (Cypher shown).
+- 📷 → 💬 → 🕸 **Photo interview → memory graph.** The senior shares an old photo; Tachi asks short, warm questions (언제? 어디? 누구와? 기억나는 일?) and stores place, era, people, event, emotions and keywords in the **memory brain**; the memory graph is drawn from it (one node per person, place and era, her nicknames folded in).
+- 🔎 **Keyword recall.** Later, one word (“불국사”) is enough — Tachi walks the graph and brings the memory back with the photo and the matching path (the brain page and link that answered are shown).
 - 🔒 **Privacy by category.** 건강 / 추억 / 일상 / 기분 / 여행 — each 가족 공개 or 나만 보기, enforced in server code (not just the prompt).
 - ☀️ **Proactive check-ins.** Tachi starts conversations a few times a day (09:00, 14:00, 19:30) from past memories or asks for a new photo, and **reports to the family room** when and what they talked about (private topics masked).
 - 💌 **Share to family.** After a memory is saved: “가족에게 공유할까요?” → an emotional summary card lands in the family room.
@@ -200,10 +200,10 @@ Without keys Tachi runs on the deterministic **demo brain** (the UI marks those 
 
 ### GBrain memory mirror (optional)
 
-[GBrain](https://github.com/garrytan/gbrain) can sit next to Tachi as a **second memory store with deep recall**. Kùzu stays the primary graph (live graph, Cypher proof, every demo step); GBrain gets a write-through copy and answers only when the graph finds nothing by name:
+[GBrain](https://github.com/garrytan/gbrain) can sit next to Tachi as a **second memory store with deep recall**. The memory brain stays the source of truth (live graph, recall proof, every demo step); GBrain gets a write-through copy and answers only when the graph finds nothing by name:
 
 - **Write-through.** Every saved memory becomes a page `tachi/memories/<id>`; people, places, eras, events, emotions and topics become pages under `tachi/people/`, `tachi/places/`, …, joined by typed links (`attended` for people in a memory, `mentions` + the Tachi relation as context for the rest, `relates_to` for family). Writes are queued in the background and never slow down or fail a Tachi flow.
-- **Deep recall.** “차가운 바다 기억나?” has no graph node by that name, so Tachi asks GBrain (`query`, memory pages only), maps the hit back to its own memory and shows the usual recall card, marked **GBrain 깊은 회상** with the GBrain query in place of the Cypher. With a live model, the LLM senior agent gets the same fallback when it gathers candidate memories for a turn.
+- **Deep recall.** “차가운 바다 기억나?” has no graph node by that name, so Tachi asks GBrain (`query`, memory pages only), maps the hit back to its own memory and shows the usual recall card, marked **GBrain 깊은 회상** with the GBrain query in place of the brain lookup. With a live model, the LLM senior agent gets the same fallback when it gathers candidate memories for a turn.
 - **Reset.** Demo reset soft-deletes everything under `tachi/` (restorable for 72 h in GBrain) and the re-seed is mirrored again.
 - **Memory brain pages.** With the [memory brain](docs/memory/DESIGN.md) on, the same slugs hold its richer pages in GBrain's own format (frontmatter, compiled truth, `---`, an append-only timeline), with typed links mapped to declared types (`partner_of` for her husband, `attended`, `discusses`, `supersedes`, `redirects_to`). These pages include her own words from conversation (never health), so keep the brain local and dedicated to Tachi.
 
@@ -253,10 +253,10 @@ Press **처음부터 재생** (resets the demo), then **자동 진행** — or s
 |---|---|---|
 | 1 | 타치가 먼저 말 걸기 (09:00) | Proactive greeting from a past memory (해운대 1988) |
 | 2 | 옛 사진 올리기 (14:10) | Photo → interview starts |
-| 3–5 | 답: 언제·어디 / 누구와 / 기억나는 일 | One question at a time → memory card + new graph nodes (Kùzu) |
+| 3–5 | 답: 언제·어디 / 누구와 / 기억나는 일 | One question at a time → memory card + new graph nodes |
 | 6 | 가족에게 공유 | Consent first — emotional summary lands in the family room; bots react |
 | 7 | 가족: 하린 초대 | Invite from the virtual phonebook; 하린 joins and greets |
-| 8 | 키워드로 회상 (14:20) | “불국사” alone brings the memory back (graph path + Cypher in the proof panel) |
+| 8 | 키워드로 회상 (14:20) | “불국사” alone brings the memory back (graph path + brain lookup in the proof panel) |
 | 9 | 여행 제안 수락 | Trip from the memory → senior-friendly itinerary |
 | 10 | 가족: 건강 질문 (19:40) | Answers only from what mom made public |
 | 11 | 가족: 비공개 질문 | Private daily talk is politely refused |
@@ -273,7 +273,6 @@ Rail extras: model switch with live health check (✓ latency / ✕), 먼저 말
 - Keys in `.env` (Node ≥ 20.12 loads it natively; older Node uses a built-in parser with a warning).
 - Rehearse once with the real model you'll present on; the Director's model row shows ✓ + latency after a health check.
 - Slow venue Wi-Fi? `TACHI_LLM_TIMEOUT_MS=5000` (default 7000) — any reply that misses the deadline is answered by the offline brain and labelled “Basic reply”; after two failures the provider is skipped for a minute.
-- Native graph module trouble on an unusual machine? `TACHI_GRAPH_ENGINE=memory` uses the in-memory graph (the Director shows “메모리 그래프 (대체 모드)”).
 - Optional access control: `TACHI_DIRECTOR_KEY=...` (fixed Director key), `TACHI_SENIOR_KEY=...` (open the senior app with `?key=`). Without a senior key the persona picker is open — fine for a demo, not for real users.
 - `TACHI_LOG_TIMING=1` prints one line per Tachi reply (`model`, `source`, `ms`) for rehearsal timing.
 
@@ -300,8 +299,8 @@ web (Vite + React 19)                     server (Node + tsx)
  /demo    director console                             proactive + report, bots, rooms, privacy)
  /        role picker + LAN QR                           │            │
                                                          ▼            ▼
-                                             brain (LLM providers   graph (Kùzu embedded
-                                             + demo heuristics)     graph DB, Cypher)
+                                             brain (LLM providers   memory brain + graph
+                                             + demo heuristics)     (pages, evidence, links)
                                                          │
                                                   PostgreSQL (PGLite locally): users, rooms,
                                                   messages, memories, memory brain, health…
@@ -310,7 +309,8 @@ web (Vite + React 19)                     server (Node + tsx)
 - `shared/types.ts` — single contract for domain types and socket events.
 - `server/brain/` — Gemini (OpenAI-compatible endpoint), Anthropic Messages API & OpenAI Chat Completions via `fetch`, runtime model switching, Korean prompts, offline heuristics with identical return types.
 - `server/db/` — PostgreSQL store: PGLite (embedded, `data/pg`) by default, a managed Postgres with `DATABASE_URL`. One process owns a household (advisory lock) and serves reads from its in-memory working set; writes go to Postgres in order through a write-behind queue and are flushed on shutdown. An old `data/tachi.db` is imported once. See [docs/memory/ARCHITECTURE.md §10.1](docs/memory/ARCHITECTURE.md).
-- `server/graph/` — Kùzu schema `Memory, Person, Place, Era, Event, Emotion, Topic` with `APPEARS_IN, TAKEN_AT, IN_ERA, ABOUT, EVOKES, MENTIONS, FAMILY_OF`; in-memory fallback if the native module can't load.
+- `server/memory/graph.ts` — the memory graph as a view of the memory brain: one node per brain page (`Memory, Person, Place, Era, Event, Topic` + `Emotion` facets), edges `APPEARS_IN, TAKEN_AT, IN_ERA, ABOUT, EVOKES, MENTIONS` from each saved memory and `FAMILY_OF` from the brain. Nothing is stored, so it never drifts from the record. See [docs/memory/ARCHITECTURE.md §10.2](docs/memory/ARCHITECTURE.md).
+- `server/graph/mirror.ts` — the optional GBrain mirror (`ctx.mirror`).
 - `server/graph/gbrain.ts` — optional GBrain mirror: MCP client for `gbrain serve --http`, Memory → pages + typed links, background write queue, deep recall (see [GBrain memory mirror](#gbrain-memory-mirror-optional)).
 - Privacy is enforced where context is assembled (family Q&A, reports, bootstrap, socket fan-out).
 

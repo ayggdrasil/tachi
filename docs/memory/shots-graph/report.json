@@ -1,0 +1,114 @@
+{
+  "recall": {
+    "matched": [
+      "박영수",
+      "부산 해운대",
+      "부산",
+      "해운대"
+    ],
+    "path": [
+      "Place:부산 해운대",
+      "Memory:1988년 여름, 해운대 가족 피서"
+    ],
+    "query": "memories/mem-haeundae-1988 ─took_place_at→ brain_pages[places/busan-haeundae] title = '부산 해운대'"
+  },
+  "fullGraph": {
+    "nodes": 30,
+    "edges": 32,
+    "labels": {
+      "Memory": [
+        "1976년 가을, 명동성당 결혼식",
+        "1988년 여름, 해운대 가족 피서",
+        "1999년 겨울, 지은이 대학 졸업식"
+      ],
+      "Person": [
+        "박영수",
+        "김지은",
+        "박민준",
+        "김순자",
+        "박하린",
+        "이수연"
+      ],
+      "Place": [
+        "서울 명동성당",
+        "부산 해운대",
+        "서울 신촌"
+      ],
+      "Era": [
+        "1970년대",
+        "1980년대",
+        "1990년대"
+      ],
+      "Event": [
+        "결혼식",
+        "가족여행",
+        "졸업식"
+      ],
+      "Topic": [
+        "웨딩드레스",
+        "국화",
+        "튜브",
+        "수박",
+        "파라솔",
+        "꽃다발",
+        "학사모"
+      ],
+      "Emotion": [
+        "설렘",
+        "행복",
+        "즐거움",
+        "그리움",
+        "뿌듯함"
+      ]
+    },
+    "familyLinks": 5,
+    "hasHerNode": true
+  },
+  "familyGraph": {
+    "nodes": 19,
+    "edges": 19,
+    "labels": {
+      "Memory": [
+        "1988년 여름, 해운대 가족 피서",
+        "1999년 겨울, 지은이 대학 졸업식"
+      ],
+      "Person": [
+        "박영수",
+        "김지은",
+        "박민준"
+      ],
+      "Place": [
+        "부산 해운대",
+        "서울 신촌"
+      ],
+      "Era": [
+        "1980년대",
+        "1990년대"
+      ],
+      "Event": [
+        "가족여행",
+        "졸업식"
+      ],
+      "Topic": [
+        "튜브",
+        "수박",
+        "파라솔",
+        "꽃다발",
+        "학사모"
+      ],
+      "Emotion": [
+        "즐거움",
+        "그리움",
+        "뿌듯함"
+      ]
+    },
+    "familyLinks": 0,
+    "hasHerNode": false
+  },
+  "status": {
+    "ok": true,
+    "graphEngine": "brain",
+    "model": "demo",
+    "memoryMirror": null
+  }
+}

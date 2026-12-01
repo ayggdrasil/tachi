@@ -155,7 +155,7 @@ function seedMessages(sessions: SessionLog[], l: Locale, t: T): Message[] {
 }
 
 export async function seed(locale: Locale = DEFAULT_LOCALE): Promise<void> {
-  const { db, graph } = ctx;
+  const { db } = ctx;
   const l: Locale = locale === 'ko' ? 'ko' : 'en';
   const t: T = (en, ko) => (l === 'ko' ? ko : en);
   const users = usersFor(l);
@@ -188,12 +188,9 @@ export async function seed(locale: Locale = DEFAULT_LOCALE): Promise<void> {
   };
   db.kv.set('demo', demo);
 
-  try {
-    for (const m of memories) await graph.upsertMemory(m);
-    for (const [name, rel] of familyLinks(t)) await graph.linkFamily(name, rel, users[0].name);
-  } catch (e) {
-    warn('graph seeding failed:', e);
-  }
-  // the memory brain is a pure function of the record: rebuild it from what was just seeded
+  // the optional GBrain mirror gets the seed too (queued; no-op when it is off)
+  for (const m of memories) ctx.mirror?.upsertMemory(m);
+  for (const [name, rel] of familyLinks(t)) ctx.mirror?.linkFamily(name, rel, users[0].name);
+  // the memory brain is a pure function of the record: rebuild it from what was just seeded (the graph is drawn from it)
   try { ctx.memory?.rebuild(); } catch (e) { warn('memory brain seeding failed:', e); }
 }

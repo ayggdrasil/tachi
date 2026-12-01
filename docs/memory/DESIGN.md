@@ -1,6 +1,6 @@
 # 타치 기억 뇌 (Memory Brain): GBrain 구조로 어머님의 기억을 기억하고 구조화하는 에이전트
 
-> 본 제품 최종 설계(저장소 일원화: PostgreSQL + pgvector, GBrain 모델, Kùzu·SQLite·미러 제거)는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다.
+> 본 제품 최종 설계(저장소 일원화: PostgreSQL + pgvector, GBrain 모델, Kùzu·SQLite·미러 제거)는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다. P1(PostgreSQL)과 P2(Kùzu 제거, 그래프는 기억 뇌의 view)는 끝났다.
 
 > 한 줄 요약: 어머님이 하신 말과 저장한 기억을 사람·장소·시절·일·기억 단위의 **페이지**로 쌓아요. 페이지마다 위는 근거가 들어올 때마다 **다시 쓰는 요약**, 아래는 **추가만 되는 근거 기록**이에요.
 >

@@ -30,7 +30,7 @@
 .cd-hop { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-6); max-width: 100%; min-width: 0; font-size: var(--text-small); padding: var(--space-2) var(--space-10); border: 1px solid var(--border); border-radius: var(--radius-pill); overflow-wrap: anywhere; word-break: break-word; }
 .cd-hop-n { min-width: 0; overflow-wrap: anywhere; }
 .cd-hop b { font-weight: var(--weight-medium); color: var(--text-2); font-size: var(--text-micro); }
-.cd-cypher { display: block; white-space: pre-wrap; word-break: break-all; }
+.cd-query { display: block; white-space: pre-wrap; word-break: break-all; }
 .cd-alt { font-size: var(--text-caption); color: var(--text-2); display: flex; flex-direction: column; gap: var(--space-6); }
 .cd-link { text-decoration: underline; text-underline-offset: 3px; color: var(--text); font-size: inherit; padding: 0; }
 .cd-list, .cd-tips, .cd-tasks, .cd-sessions { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--space-6); }

@@ -121,7 +121,7 @@ async function gatherMemories(message: string): Promise<AgentMemory[]> {
   if (kws.length) {
     let hits = await ctx.graph.search(kws, { limit: 3 }).catch(() => []);
     // nothing by name in the graph: let the optional GBrain mirror suggest memories by free text ([] when it is off)
-    if (!hits.some(h => ctx.db.memories.get(h.memoryId)?.status === 'saved')) hits = await ctx.graph.deepRecall(message, { limit: 3 });
+    if (!hits.some(h => ctx.db.memories.get(h.memoryId)?.status === 'saved')) hits = await ctx.mirror.deepRecall(message, { limit: 3 });
     for (const h of hits) { const m = ctx.db.memories.get(h.memoryId); if (m?.status === 'saved') picked.set(m.id, m); }
   }
   const pm = getProactiveMemory();

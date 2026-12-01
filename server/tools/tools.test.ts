@@ -1,4 +1,4 @@
-// Tool registry: validation, privacy, and each tool against a temp SQLite db + in-memory graph.
+// Tool registry: validation, privacy, and each tool against a temp store (PGLite) + the memory graph drawn from it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,8 +7,8 @@ import { after, before, test } from 'node:test';
 import { DEFAULT_PRIVACY, USERS } from '../../shared/constants';
 import type { Memory, PrivacySettings } from '../../shared/types';
 import { openDb, type Db } from '../db';
-import { createGraphStore } from '../graph/index';
-import type { GraphStore } from '../graph/contract';
+import { BrainGraph } from '../memory/graph';
+import type { MemoryGraph } from '../graph/contract';
 import { TOOLS, executeTool, toLLMSpecs, toolsFor } from './index';
 import { dueReminders, markDelivered } from './reminders';
 import { estimateRoute, haversineKm, resolvePoint } from './places';
@@ -21,9 +21,8 @@ setLocale('ko');
 import type { ToolContext, ToolNotice } from './types';
 import { validate } from './validate';
 
-process.env.TACHI_GRAPH_ENGINE = 'memory';
 const NOW = new Date(2026, 10, 9, 14, 10); // Monday 14:10 local
-let db: Db; let graph: GraphStore;
+let db: Db; let graph: MemoryGraph;
 let privacy: PrivacySettings = { ...DEFAULT_PRIVACY };
 
 const mem = (id: string, title: string, place: string, visibility: 'family' | 'private', extra: Partial<Memory> = {}): Memory => ({
@@ -34,10 +33,9 @@ const mem = (id: string, title: string, place: string, visibility: 'family' | 'p
 before(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tachi-tools-'));
   db = await openDb(dir);
-  graph = createGraphStore({ dataDir: dir });
-  await graph.init();
+  graph = new BrainGraph(() => db.brain, { locale: () => 'ko', senior: () => USERS[0], memories: () => db.memories.all() });
   for (const m of [mem('m-pub', '1988년 여름, 해운대 가족 피서', '부산 해운대', 'family'), mem('m-priv', '1976년 가을, 명동성당 결혼식', '서울 명동성당', 'private', { event: '결혼식' })]) {
-    db.memories.put(m); await graph.upsertMemory(m);
+    db.memories.put(m);
   }
 });
 

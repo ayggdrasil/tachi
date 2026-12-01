@@ -1,18 +1,16 @@
-// GBrain mirror: mapping, MCP plumbing and Store wiring against a fake `gbrain serve --http`
+// GBrain mirror: mapping, MCP plumbing and the mirror facade against a fake `gbrain serve --http`
 // that enforces the behaviours observed on a real one (lowercased slugs, revision_required, declared link types,
 // add_link needs both pages, soft delete keeps the slug).
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import type { Memory } from '../../shared/types';
 import { LINK_TYPE, brainLinkType, entityPage, memoryPage, parseRpcResponse, slugSegment } from './gbrain';
-import { createGraphStore } from './index';
-
-process.env.TACHI_GRAPH_ENGINE = 'memory';
+import { memoryToDelta } from './delta';
+import { createMirror } from './mirror';
+import { BrainGraph } from '../memory/graph';
+import { usersFor } from '../../shared/constants';
 
 const DECLARED = new Set(['partner_of', 'relates_to', 'mentions', 'discusses', 'owes_to', 'awaiting_reply_from', 'founded', 'works_at', 'invested_in', 'advises', 'sourced_from', 'derived_from', 'supersedes', 'redirects_to', 'attended', 'authored', 'attributed_to']);
 
@@ -98,10 +96,14 @@ before(async () => {
 });
 after(() => { server.close(); });
 
+/** the record the mirror resolves deep-recall hits against */
+const RECORD: Memory[] = [];
+const graph = new BrainGraph(() => undefined, { locale: () => 'ko', senior: () => usersFor('ko')[0], memories: () => RECORD });
+const host = { memories: () => RECORD, memoryNode: (m: Memory) => graph.memoryNode(m) };
 function freshStore(opts: { token?: string } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'tachi-gbrain-'));
-  const g = createGraphStore({ dataDir: dir, gbrain: { url, token: opts.token ?? 'test-token', prefix: 'tachi', timeoutMs: 1000 } });
-  return { g, done: () => rmSync(dir, { recursive: true, force: true }) };
+  RECORD.splice(0, RECORD.length, mem, mem2);
+  const g = createMirror(host, { gbrain: { url, token: opts.token ?? 'test-token', prefix: 'tachi', timeoutMs: 1000 } });
+  return { g, done: () => undefined };
 }
 
 // ── pure mapping ──
@@ -129,14 +131,15 @@ test('MCP responses: SSE (multi-line data) and plain JSON', () => {
   assert.throws(() => parseRpcResponse('event: message\ndata: {"id":1}\n\n', 2), /unreadable/);
 });
 
-// ── Store wiring ──
+// ── mirror wiring ──
 test('write-through: memory page, entity pages, typed links, family link, idempotent re-upsert', async () => {
   const { g, done } = freshStore();
-  await g.init();
-  const delta = await g.upsertMemory(mem);
-  await g.linkFamily('김지은', '딸', '김순자');
-  await g.flushMirror();
-  assert.equal(g.mirrorStatus()?.state, 'ok');
+  g.start();
+  g.upsertMemory(mem);
+  const delta = memoryToDelta(mem); // the mirror's own page model
+  g.linkFamily('김지은', '딸', '김순자');
+  await g.flush();
+  assert.equal(g.status()?.state, 'ok');
 
   const memSlug = 'tachi/memories/mem-abc12xyz';
   assert.ok(pages.has(memSlug));
@@ -153,8 +156,8 @@ test('write-through: memory page, entity pages, typed links, family link, idempo
   // re-upsert (photo rotation): memory page overwritten, entities not re-checked, no duplicate links
   const before = calls.length;
   const nLinks = links.length;
-  await g.upsertMemory({ ...mem, photoUrl: '/uploads/rotated.jpg' });
-  await g.flushMirror();
+  g.upsertMemory({ ...mem, photoUrl: '/uploads/rotated.jpg' });
+  await g.flush();
   const again = calls.slice(before);
   assert.equal(again.filter(c => c.tool === 'get_page').length, 0, 'entity existence is cached per process');
   assert.equal(again.filter(c => c.tool === 'put_page').length, 1);
@@ -162,12 +165,12 @@ test('write-through: memory page, entity pages, typed links, family link, idempo
   done();
 });
 
-test('deep recall resolves GBrain hits through Tachi graph ids, filters foreign/invisible pages', async () => {
+test('deep recall resolves GBrain hits through the record, filters foreign/invisible pages', async () => {
   const { g, done } = freshStore();
-  await g.init();
-  await g.upsertMemory(mem);
-  await g.upsertMemory(mem2);
-  await g.flushMirror();
+  g.start();
+  g.upsertMemory(mem);
+  g.upsertMemory(mem2);
+  await g.flush();
 
   const hits = await g.deepRecall('수박 먹던 기억');
   assert.equal(hits.length, 1);
@@ -175,7 +178,7 @@ test('deep recall resolves GBrain hits through Tachi graph ids, filters foreign/
   assert.equal(hits[0].via, 'gbrain');
   assert.deepEqual(hits[0].matched, ['수박']);
   assert.equal(hits[0].path.nodes[0].label, 'Memory');
-  assert.match(hits[0].cypher, /^gbrain query "수박 먹던 기억" where tachi_kind = memory → tachi\/memories\/mem-abc12xyz \(keyword_exact\)$/);
+  assert.match(hits[0].query, /^gbrain query "수박 먹던 기억" where tachi_kind = memory → tachi\/memories\/mem-abc12xyz \(keyword_exact\)$/);
 
   assert.equal((await g.deepRecall('가족여행')).length, 2);
   assert.deepEqual((await g.deepRecall('가족여행', { visibleMemoryIds: ['mem-sea'] })).map(h => h.memoryId), ['mem-sea']);
@@ -187,34 +190,34 @@ test('deep recall resolves GBrain hits through Tachi graph ids, filters foreign/
 test('reset soft-deletes only the tachi/ subtree, then re-seeding recreates pages and links', async () => {
   pages.set('notes/keep-me', { content: 'unrelated', deleted: false });
   const { g, done } = freshStore();
-  await g.init();
-  await g.upsertMemory(mem);
-  await g.clear();
-  await g.upsertMemory(mem); // same slugs as before the reset: soft-deleted pages must come back
-  await g.flushMirror();
+  g.start();
+  g.upsertMemory(mem);
+  g.clear();
+  g.upsertMemory(mem); // same slugs as before the reset: soft-deleted pages must come back
+  await g.flush();
   assert.equal(pages.get('notes/keep-me')?.deleted, false);
   assert.equal(pages.get('tachi/memories/mem-abc12xyz')?.deleted, false);
   assert.equal(pages.get('tachi/people/박영수')?.deleted, false, 'entity cache was reset with the brain');
-  assert.equal(g.mirrorStatus()?.state, 'ok');
+  assert.equal(g.status()?.state, 'ok');
   done();
 });
 
-test('a down or unauthorized brain never breaks Tachi: graph keeps working, deep recall is [] and fast', async () => {
+test('a down or unauthorized GBrain never breaks Tachi: the memory graph keeps working, deep recall is [] and fast', async () => {
   const bad = freshStore({ token: 'wrong' });
-  await bad.g.init();
-  await bad.g.upsertMemory(mem);
-  await bad.g.flushMirror();
-  assert.equal(bad.g.mirrorStatus()?.state, 'error');
-  assert.match(bad.g.mirrorStatus()?.lastError ?? '', /HTTP 401/);
-  assert.equal((await bad.g.search(['불국사']))[0]?.memoryId, 'mem-AbC12xyz');
+  bad.g.start();
+  bad.g.upsertMemory(mem);
+  await bad.g.flush();
+  assert.equal(bad.g.status()?.state, 'error');
+  assert.match(bad.g.status()?.lastError ?? '', /HTTP 401/);
+  assert.equal((await graph.search(['불국사']))[0]?.memoryId, 'mem-AbC12xyz');
   bad.done();
 
   down = true;
   const { g, done } = freshStore();
-  await g.init();
-  await g.upsertMemory(mem);
-  await g.flushMirror();
-  assert.equal(g.mirrorStatus()?.state, 'error');
+  g.start();
+  g.upsertMemory(mem);
+  await g.flush();
+  assert.equal(g.status()?.state, 'error');
   const t = Date.now();
   assert.deepEqual(await g.deepRecall('수박'), []);
   assert.ok(Date.now() - t < 50, 'cool-down: no network call right after a failure');
@@ -223,13 +226,13 @@ test('a down or unauthorized brain never breaks Tachi: graph keeps working, deep
 });
 
 test('without TACHI_GBRAIN_* the mirror is off', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'tachi-nogb-'));
-  const g = createGraphStore({ dataDir: dir, gbrain: false });
-  await g.init();
-  assert.equal(g.mirrorStatus(), null);
+  const g = createMirror(host, { gbrain: false });
+  g.start();
+  g.upsertMemory(mem); g.linkFamily('김지은', '딸', '김순자'); g.clear(); g.putPages([]);
+  assert.equal(g.status(), null);
+  assert.equal(g.prefix(), undefined);
   assert.deepEqual(await g.deepRecall('수박'), []);
-  await g.flushMirror();
-  rmSync(dir, { recursive: true, force: true });
+  await g.flush();
 });
 
 // ── memory brain pages (mirror v2) ──
@@ -240,25 +243,25 @@ test('memory-brain pages: GBrain format, declared link types, brain page wins ov
   assert.equal(brainLinkType('about'), 'discusses');
 
   const { g, done } = freshStore();
-  await g.init();
-  assert.equal(g.mirrorPrefix(), 'tachi');
+  g.start();
+  assert.equal(g.prefix(), 'tachi');
   const brainPage = '---\ntitle: "1984년 봄"\ntype: "note"\ntachi_kind: "memory"\n---\n# 1984년 봄\n\n> 요약\n\n## 언제\n\n- 1984년 봄 [1]\n\n---\n\n- **2026-11-09** | 기억 — 기억 저장: 요약. [1]\n';
-  g.setMirrorPageSource(slug => (slug === 'memories/mem-abc12xyz' ? brainPage : undefined));
-  await g.upsertMemory(mem);
-  await g.flushMirror();
+  g.setPageSource(slug => (slug === 'memories/mem-abc12xyz' ? brainPage : undefined));
+  g.upsertMemory(mem);
+  await g.flush();
   assert.equal(pages.get('tachi/memories/mem-abc12xyz')?.content, brainPage, 'the richer brain page is written, not memoryPage()');
 
-  g.mirrorPages([
+  g.putPages([
     { slug: 'people/박영수', content: '---\ntitle: "박영수"\n---\n# 박영수\n\n---\n\n- **2026-11-26** | 대화 — 고향: 경주. [7]\n', links: [{ to: 'memories/mem-abc12xyz', type: 'appears_in', context: '남편' }, { to: 'self/me', type: 'family_of', context: '남편' }] },
     { slug: 'self/me', content: '---\ntitle: "김순자"\n---\n# 김순자\n', links: [] },
     { slug: 'people/남편', content: '# 남편\n\n→ [박영수](tachi/people/박영수)\n', links: [{ to: 'people/박영수', type: 'redirects_to', context: 'merged' }, { to: 'people/nobody', type: 'mentions', context: 'x' }] },
   ]);
-  await g.flushMirror();
+  await g.flush();
   assert.match(pages.get('tachi/people/박영수')!.content, /\n---\n\n- \*\*2026-11-26\*\* \| 대화 — 고향: 경주\. \[7\]/);
   assert.ok(links.some(l => l.from === 'tachi/people/박영수' && l.to === 'tachi/self/me' && l.link_type === 'partner_of'), 'pages first: the link to a page written later in the batch still lands');
   assert.ok(links.some(l => l.from === 'tachi/people/박영수' && l.to === 'tachi/memories/mem-abc12xyz' && l.link_type === 'attended'));
   assert.ok(links.some(l => l.from === 'tachi/people/남편' && l.to === 'tachi/people/박영수' && l.link_type === 'redirects_to'));
-  assert.equal(g.mirrorStatus()?.state, 'error', 'a refused link (missing page) is reported, not thrown');
+  assert.equal(g.status()?.state, 'error', 'a refused link (missing page) is reported, not thrown');
   assert.ok(!links.some(l => l.to === 'tachi/people/nobody'));
   done();
 });

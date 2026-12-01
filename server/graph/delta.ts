@@ -1,22 +1,11 @@
-// Shared graph helpers: deterministic ids + Memory → nodes/edges.
+// The GBrain mirror's page model: a memory as plain nodes/edges with stable ids ('person:<name>', 'place:<id>'), which
+// server/graph/gbrain.ts turns into GBrain pages and links. (The screens' graph is server/memory/graph.ts.)
 import type { GraphDelta, GraphEdge, GraphNode, GraphNodeLabel, GraphRelType, Memory } from '../../shared/types';
 import { placeById } from '../data/places';
 
 export const memoryNodeId = (id: string) => `memory:${id}`;
 export const personId = (name: string) => `person:${name}`;
 export const edgeId = (type: GraphRelType, src: string, dst: string) => `${type}:${src}->${dst}`;
-
-/** Entity tables, their relation to Memory and direction. */
-export interface EntityDef { label: Exclude<GraphNodeLabel, 'Memory'>; rel: GraphRelType; memoryIsSource: boolean; alias: string }
-export const ENTITY_DEFS: EntityDef[] = [
-  { label: 'Person', rel: 'APPEARS_IN', memoryIsSource: false, alias: 'p' },
-  { label: 'Place', rel: 'TAKEN_AT', memoryIsSource: true, alias: 'p' },
-  { label: 'Era', rel: 'IN_ERA', memoryIsSource: true, alias: 'e' },
-  { label: 'Event', rel: 'ABOUT', memoryIsSource: true, alias: 'e' },
-  { label: 'Emotion', rel: 'EVOKES', memoryIsSource: true, alias: 'e' },
-  { label: 'Topic', rel: 'MENTIONS', memoryIsSource: true, alias: 't' },
-];
-export const ENTITY_PRIORITY: Record<string, number> = { Place: 6, Person: 5, Event: 4, Topic: 3, Era: 2, Emotion: 1 };
 
 export function memoryProps(m: Memory): Record<string, unknown> {
   return {
@@ -56,20 +45,4 @@ export function memoryToDelta(m: Memory): GraphDelta {
 function dedupe<T extends { id: string }>(xs: T[]): T[] {
   const seen = new Set<string>();
   return xs.filter(x => (seen.has(x.id) ? false : (seen.add(x.id), true)));
-}
-
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-
-/** Human-readable Cypher shown under recall cards. */
-export function cypherFor(label: string | undefined, keyword: string): string {
-  const k = esc(keyword);
-  switch (label) {
-    case 'Place': return `MATCH (p:Place)<-[:TAKEN_AT]-(m:Memory) WHERE p.name CONTAINS '${k}' RETURN m`;
-    case 'Person': return `MATCH (p:Person)-[:APPEARS_IN]->(m:Memory) WHERE p.name CONTAINS '${k}' RETURN m`;
-    case 'Era': return `MATCH (e:Era)<-[:IN_ERA]-(m:Memory) WHERE e.name CONTAINS '${k}' RETURN m`;
-    case 'Event': return `MATCH (e:Event)<-[:ABOUT]-(m:Memory) WHERE e.name CONTAINS '${k}' RETURN m`;
-    case 'Emotion': return `MATCH (e:Emotion)<-[:EVOKES]-(m:Memory) WHERE e.name CONTAINS '${k}' RETURN m`;
-    case 'Topic': return `MATCH (t:Topic)<-[:MENTIONS]-(m:Memory) WHERE t.name CONTAINS '${k}' RETURN m`;
-    default: return `MATCH (m:Memory) WHERE m.title CONTAINS '${k}' OR m.story CONTAINS '${k}' RETURN m`;
-  }
 }

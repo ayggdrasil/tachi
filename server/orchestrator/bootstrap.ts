@@ -27,8 +27,8 @@ export async function buildBootstrap(viewerId: ID, opts: { limit?: unknown } = {
 
   let graph: GraphDelta = { nodes: [], edges: [] };
   try {
-    if (all) graph = await ctx.graph.subgraph();
-    else if (memories.length) graph = await ctx.graph.subgraph(memories.map(m => m.id));
+    if (all) graph = ctx.graph.subgraph();
+    else if (memories.length) graph = ctx.graph.subgraph(memories.map(m => m.id));
   } catch (e) { warn('graph bootstrap failed:', e); }
 
   return {

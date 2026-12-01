@@ -1,7 +1,7 @@
 // Tool registry types. Tools are plain typed functions with a JSON schema; privacy is enforced inside `execute`, never by prompt.
 import type { PrivacyCategory, PrivacySettings, User } from '../../shared/types';
 import type { Db } from '../db';
-import type { GraphStore } from '../graph/contract';
+import type { MemoryGraph } from '../graph/contract';
 import type { JSONSchema } from './validate';
 
 export type ToolAudience = 'senior' | 'family';
@@ -32,7 +32,7 @@ export interface ToolContext {
   seniorId: string;
   now: () => Date;
   db: Db;
-  graph: GraphStore;
+  graph: MemoryGraph;
   privacy: () => PrivacySettings;
   /** live check of the per-memory visibility rule (status saved + family visibility + memory category public) */
   memoryVisibleToFamily: (memoryId: string) => boolean;

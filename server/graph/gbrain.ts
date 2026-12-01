@@ -1,5 +1,5 @@
-// GBrain mirror (optional): a write-through copy of the memory graph in a GBrain brain, plus a "deep recall" read path.
-// Kùzu / the in-memory graph stays the primary store (live graph, Cypher proof). Enabled only when TACHI_GBRAIN_URL and
+// GBrain mirror (optional): a write-through copy of the memories in a GBrain brain, plus a "deep recall" read path.
+// Tachi's memory brain stays the source of truth (live graph, recall proof). Enabled only when TACHI_GBRAIN_URL and
 // TACHI_GBRAIN_TOKEN are set. Nothing here may block or fail a Tachi flow: writes are queued fire-and-forget, reads
 // time out quickly and return [] on any error.
 //
@@ -352,7 +352,7 @@ export class GbrainMirror {
     this.failedAt = Date.now();
     if (Date.now() - this.warnedAt > WARN_EVERY_MS) {
       this.warnedAt = Date.now();
-      console.warn(`[graph] gbrain mirror ${label} failed (Kùzu graph unaffected): ${msg}`);
+      console.warn(`[graph] gbrain mirror ${label} failed (Tachi unaffected): ${msg}`);
     }
   }
 }

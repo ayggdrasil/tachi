@@ -22,7 +22,8 @@ export const graphSearch: Tool<{ keywords: string[]; limit: number }> = {
     const saved = ctx.db.memories.all().filter(m => m.status === 'saved');
     const allowed = family ? saved.filter(m => ctx.memoryVisibleToFamily(m.id)) : saved;
     if (!allowed.length) return { data: { results: [] }, summary: '추억 0건' };
-    const hits = await ctx.graph.search(args.keywords, { visibleMemoryIds: allowed.map(m => m.id), limit: args.limit + 2 });
+    // family-facing calls never match the names she uses for people in private conversation
+    const hits = await ctx.graph.search(args.keywords, { visibleMemoryIds: allowed.map(m => m.id), limit: args.limit + 2, level: family ? 'kin' : 'all' });
     const byId = new Map(allowed.map(m => [m.id, m]));
     // defence in depth: re-check every hit against the allow-list even though the store already filtered
     const results = hits.filter(h => byId.has(h.memoryId)).slice(0, args.limit).map(h => {

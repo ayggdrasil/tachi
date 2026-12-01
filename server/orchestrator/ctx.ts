@@ -1,7 +1,7 @@
 // Shared server context (singleton). Filled by createApp() or the reset script.
 import type { Server, Socket } from 'socket.io';
 import type { Brain } from '../brain/contract';
-import type { GraphStore } from '../graph/contract';
+import type { MemoryGraph, Mirror } from '../graph/contract';
 import type { MemoryBrain } from '../memory/index';
 import type { Db } from '../db';
 import type { ClientToServerEvents, ID, ServerToClientEvents } from '../../shared/types';
@@ -13,7 +13,10 @@ export type Sock = Socket<ClientToServerEvents, ServerToClientEvents, Record<str
 export interface Ctx {
   io: IO;
   db: Db;
-  graph: GraphStore;
+  /** the memory graph: a view of the memory brain + the record (nothing stored) */
+  graph: MemoryGraph;
+  /** the optional GBrain mirror (no-op unless TACHI_GBRAIN_URL / TACHI_GBRAIN_TOKEN) */
+  mirror: Mirror;
   /** the senior's memory brain (GBrain-style pages: compiled truth + timeline), rebuilt from the record on seed */
   memory: MemoryBrain;
   brain: Brain;

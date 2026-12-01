@@ -31,7 +31,7 @@ const images = existsSync(shotsDir)
   : [];
 
 const instructions = `You are a world-class product reviewer, senior staff engineer and design critic judging a hackathon build.
-Product: "Tachi" — an AI companion for Korean seniors that turns old photos + conversation into a memory graph (Kùzu),
+Product: "Tachi" — an AI companion for Korean seniors that turns old photos + conversation into a memory graph (drawn from its memory brain),
 recalls memories from keywords, checks in proactively, enforces privacy toward family, shares emotional memory summaries,
 suggests nearby trips and itineraries, and runs a family room (health Q&A on public info, gathering artifact,
 schedule coordination through per-member side chats, daily report). AI family bots make the 90‑second demo work alone.

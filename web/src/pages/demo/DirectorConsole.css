@@ -90,7 +90,7 @@
 .dc-chip-wrap { display: inline-flex; align-items: center; gap: var(--space-4); }
 .dc-chip { padding: 1px var(--space-8); border-radius: var(--radius-pill); background: var(--hover); font-size: var(--text-micro); }
 .dc-chip.is-node { background: var(--inverse-bg); color: var(--inverse-text); font-weight: var(--weight-medium); }
-.dc-cypher { margin: 0; padding: var(--space-6) var(--space-8); border-radius: var(--radius-sm); background: var(--bg-chrome); border: 1px solid var(--border); font-size: var(--text-micro); white-space: pre-wrap; word-break: break-all; max-height: 64px; overflow: auto; }
+.dc-query { margin: 0; padding: var(--space-6) var(--space-8); border-radius: var(--radius-sm); background: var(--bg-chrome); border: 1px solid var(--border); font-size: var(--text-micro); white-space: pre-wrap; word-break: break-all; max-height: 64px; overflow: auto; }
 .dc-run-row { display: flex; gap: var(--space-6); flex-wrap: wrap; margin: var(--space-4) 0; }
 .dc-keyerr { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-24); text-align: center; background: var(--bg); color: var(--text); }
 .dc-keyerr h1 { font-size: var(--text-heading); margin-bottom: var(--space-8); }
@@ -99,7 +99,7 @@
 .dc-graph.is-below { display: flex; flex-direction: column; }
 .dc-graph.is-below .dc-graph-box { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); border-radius: var(--radius-lg); }
 .dc-graph.is-below .dc-recall { margin: 0; border-top: 0; border-left: 1px solid var(--border); overflow: auto; align-content: start; }
-.dc-graph.is-below .dc-cypher { max-height: 48px; }
+.dc-graph.is-below .dc-query { max-height: 48px; }
 .dc-lang-note { margin-top: var(--space-6); }
 .dc-lang-note { margin-top: var(--space-6); }
 .dc-lang-note { text-wrap: balance; }

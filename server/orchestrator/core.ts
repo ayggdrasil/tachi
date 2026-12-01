@@ -106,8 +106,8 @@ export function installGuards(): void {
     wrap(db[t], ['put', 'insert', 'update', 'delete'], (_k, a) => a[0]);
   }
   wrap(db.kv, ['set', 'del'], (k, a) => (k === 'set' ? a[1] : undefined));
-  wrap(ctx.graph as unknown as Record<string, unknown>, ['upsertMemory', 'linkFamily'],
-    k => Promise.resolve(k === 'upsertMemory' ? { nodes: [], edges: [] } : undefined));
+  // a stale flow must not write to the GBrain mirror either (the graph itself is derived: nothing to guard)
+  wrap(ctx.mirror as unknown as Record<string, unknown>, ['upsertMemory', 'linkFamily', 'putPages'], () => undefined);
 }
 export function getPrivacy(): PrivacySettings { return ctx.db.kv.get<PrivacySettings>('privacy')!; }
 export function getHealth(): HealthSummary | undefined { return ctx.db.kv.get<HealthSummary>('health'); }
@@ -484,7 +484,8 @@ export function rotateUploadedPhoto(m: Memory): boolean {
     ctx.db.messages.update(upd);
     emitMessage('message:update', upd);
   }
-  void ctx.graph.upsertMemory(m).then(d => emitGraphDelta(d, m)).catch(e => warn('graph photo update failed:', e));
+  try { emitGraphDelta(ctx.graph.memoryDelta(m), m); } catch (e) { warn('graph photo update failed:', e); }
+  ctx.mirror.upsertMemory(m);
   return true;
 }
 

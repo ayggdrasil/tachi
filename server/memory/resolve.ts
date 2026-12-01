@@ -1,7 +1,7 @@
 // Brain-first entity resolution (GBrain: look the subject up in the brain before creating anything).
 // '영감', '그이', '애들 아빠', '영수 씨' and '박영수' are one person page; '해운대' and '부산 해운대' are one place page.
 import { BRAIN_DIRS, type BrainPage, type BrainPageType } from '../../shared/memoryBrain';
-import type { Locale } from '../../shared/types';
+import type { Locale, Memory } from '../../shared/types';
 import { findPlaces } from '../data/places';
 import { slugSegment } from '../graph/gbrain';
 import type { EntityMention, KnownPerson } from './signals';
@@ -17,6 +17,10 @@ export function placeKey(name: string, placeId?: string): string {
   return g.find(p => p.kind !== 'city')?.id ?? g[0]?.id ?? name;
 }
 export const placeSlug = (name: string, placeId?: string) => slugOf('place', placeKey(name, placeId));
+/** The decade a year belongs to, as the brain names era pages ('1980년대', '1980s'). */
+export const eraLabel = (y: number, l: Locale) => (l === 'ko' ? `${Math.floor(y / 10) * 10}년대` : `${Math.floor(y / 10) * 10}s`);
+/** The era page a memory belongs to: the era she named, else the decade of its year. */
+export const memoryEra = (m: Pick<Memory, 'era' | 'year'>, l: Locale): string | undefined => m.era ?? (m.year ? eraLabel(m.year, l) : undefined);
 
 /** '박영수' → '영수', 'Youngsu Park' → 'Youngsu' (what family and friends call each other). */
 export function givenName(name: string, locale: Locale): string | undefined {

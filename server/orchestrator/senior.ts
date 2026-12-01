@@ -5,7 +5,7 @@ import path from 'node:path';
 import { FAMILY_ROOM_ID, SENIOR_ID, SENIOR_ROOM_ID, TACHI_ID } from '../../shared/constants';
 import { st } from '../i18n';
 import type {
-  CardAction, HealthSummary, ID, ItineraryPayload, Memory, MemoryCardPayload, Message, PrivacyCategory, Room, Trip,
+  CardAction, GraphDelta, HealthSummary, ID, ItineraryPayload, Memory, MemoryCardPayload, Message, PrivacyCategory, Room, Trip,
 } from '../../shared/types';
 import type { InterviewState, SeniorObservation } from '../brain/contract';
 import { assessBloodPressure } from '../brain/heuristics/health';
@@ -154,19 +154,20 @@ async function finalizeMemory(room: Room, state: InterviewState, ex: Awaited<Ret
 }
 
 /**
- * Persist a finished memory (SQLite + graph), then ask for consent to share: a private memory_card with share / keep-private buttons.
+ * Persist a finished memory (record + memory brain; the graph is drawn from them), then ask for consent to share: a private memory_card with share / keep-private buttons.
  * Used by the offline interview and by the LLM agent's `save_memory`.
  */
 export async function commitMemory(room: Room, mem: Memory, ai: { model: string; fallback: boolean; source?: 'llm' | 'heuristic' | 'rule' }): Promise<Memory> {
   ctx.db.memories.put(mem);
   setLastMemory(mem.id);
-  const delta = await ctx.graph.upsertMemory(mem);
-  for (const p of mem.people) {
-    if (p.relation) await ctx.graph.linkFamily(p.name, p.relation, senior().name).catch(() => undefined);
-  }
+  // the brain first: the graph is drawn from it (people she calls '영감' land on 박영수's node)
+  try { ctx.memory.ingestMemory(mem); } catch (e) { warn('memory brain ingest failed (memory is saved):', e); }
+  let delta: GraphDelta = { nodes: [], edges: [] };
+  try { delta = ctx.graph.memoryDelta(mem); } catch (e) { warn('graph delta failed (memory is saved):', e); }
+  ctx.mirror.upsertMemory(mem);
+  for (const p of mem.people) if (p.relation) ctx.mirror.linkFamily(p.name, p.relation, senior().name);
   emitMemory(mem);
   emitGraphDelta(delta, mem);
-  try { ctx.memory.ingestMemory(mem); } catch (e) { warn('memory brain ingest failed (memory is saved):', e); }
   logSeniorSession('memory', st('senior.sess.photoStory'), st('senior.sess.photoStorySummary', { title: mem.title }), mem.id);
 
   const payload: MemoryCardPayload = { type: 'memory_card', memoryId: mem.id, memory: mem, graphDelta: delta };
@@ -223,7 +224,8 @@ async function handleSeniorText(room: Room, text: string): Promise<void> {
   if (!pending && offerReserved.size && yesNo(text) === 'yes' && queueAcceptIfReserved()) return;
   // agent loop (reminders / routes); any failure falls through to the state machine below unchanged
   if (!yesNo(text) && await tryToolLoop(room, 'senior', senior(), text)) return;
-  const names = await ctx.graph.nodeNames().catch(() => [] as string[]);
+  let names: string[] = [];
+  try { names = ctx.graph.nodeNames(); } catch { /* intent spotting still has the aliases */ }
   const aliases = brainAliases();
   const ai = await withTyping(room.id, () => ctx.brain.classifySeniorIntent(text, { knownNodeNames: [...names, ...aliases], pending: pending?.type ?? null }));
   const intent = ai.value;
@@ -273,7 +275,7 @@ export async function postRecallCard(roomId: ID, mem: Memory, text: string, ai?:
     kind: 'recall_card', text,
     payload: {
       type: 'recall_card', memoryId: mem.id, memory: mem, matched: hit?.matched ?? [], path: hit?.path ?? { nodes: [], edges: [] },
-      cypher: hit?.cypher, alternatives: extra.alternatives ?? [],
+      query: hit?.query, alternatives: extra.alternatives ?? [],
     },
     meta: memMeta(mem.id),
   }, ai);
@@ -447,7 +449,7 @@ async function doRecall(room: Room, text: string, keywords: string[]): Promise<v
   const saved = (h: { memoryId: ID }) => ctx.db.memories.get(h.memoryId)?.status === 'saved';
   let hits = (await ctx.graph.search(kws.length ? kws : [text], { limit: 5 })).filter(saved);
   // nothing in the graph by name: ask the optional GBrain mirror (free-text / semantic recall); [] when it is off
-  if (!hits.length) hits = (await withTyping(room.id, () => ctx.graph.deepRecall(text, { limit: 3 }))).filter(saved);
+  if (!hits.length) hits = (await withTyping(room.id, () => ctx.mirror.deepRecall(text, { limit: 3 }))).filter(saved);
   const best = hits[0];
   const mem = best && ctx.db.memories.get(best.memoryId);
   if (!best || !mem) {
@@ -460,7 +462,7 @@ async function doRecall(room: Room, text: string, keywords: string[]): Promise<v
     .map(h => ({ memoryId: h.memoryId, title: ctx.db.memories.get(h.memoryId)!.title }));
   await tachiSay(room.id, {
     kind: 'recall_card', text: ai.value,
-    payload: { type: 'recall_card', memoryId: mem.id, memory: mem, matched: best.matched, path: best.path, cypher: best.cypher, alternatives, via: best.via ?? 'graph' },
+    payload: { type: 'recall_card', memoryId: mem.id, memory: mem, matched: best.matched, path: best.path, query: best.query, alternatives, via: best.via ?? 'graph' },
     meta: memMeta(mem.id),
   }, ai);
   logSeniorSession('memory', st('senior.sess.recall'), st('senior.sess.recallSummary', { title: mem.title }), mem.id);

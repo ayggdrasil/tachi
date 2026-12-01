@@ -6,8 +6,8 @@ import path from 'node:path';
 import { after, afterEach, before, test } from 'node:test';
 import { DEFAULT_PRIVACY, USERS } from '../../shared/constants';
 import { openDb, type Db } from '../db';
-import { createGraphStore } from '../graph/index';
-import type { GraphStore } from '../graph/contract';
+import { BrainGraph } from '../memory/graph';
+import type { MemoryGraph } from '../graph/contract';
 import { toolsFor, type ToolContext } from '../tools';
 import { agentSystemPrompt, runAgentLoop, type AgentTurnFn } from './toolLoop';
 import { createBrain } from './index';
@@ -21,12 +21,11 @@ import { setLocale } from './locale';
 // server/scripts/toolloop.en.test.ts and server/scripts/tasks.en.test.ts.
 setLocale('ko');
 
-process.env.TACHI_GRAPH_ENGINE = 'memory';
 const NOW = new Date(2026, 10, 9, 14, 10);
-let db: Db; let graph: GraphStore;
+let db: Db; let graph: MemoryGraph;
 before(async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tachi-agent-'));
-  db = await openDb(dir); graph = createGraphStore({ dataDir: dir }); await graph.init();
+  db = await openDb(dir); graph = new BrainGraph(() => db.brain, { locale: () => 'ko', senior: () => USERS[0], memories: () => db.memories.all() });
 });
 after(async () => { await db.close(); });
 const tctx = (audience: 'senior' | 'family' = 'senior'): ToolContext => ({

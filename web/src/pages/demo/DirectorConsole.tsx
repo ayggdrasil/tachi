@@ -375,7 +375,7 @@ export default function DirectorConsole() {
   }, []);
 
   const third = showGraph ? 'graph' : showSide ? 'side' : null;
-  const engineLabel = engine === 'kuzu' ? t('dir.engineKuzu') : engine === 'memory' ? t('dir.engineMemory') : engine ? engine : t('dir.engineChecking');
+  const engineLabel = engine === 'brain' ? t('dir.engineBrain') : engine ? engine : t('dir.engineChecking');
   const phones = 2 + (third === 'side' ? 1 : 0);
   const availH = box.h - PAD * 2 - 40 - LABEL_H;
   const fitScale = (w: number, extraH = 0) => Math.min(1, (availH - extraH) / PHONE_H, w / (phones * PHONE_W));
@@ -412,7 +412,7 @@ export default function DirectorConsole() {
                         </span>
                       ))}
                     </div>
-                    {recall.cypher && <pre className="dc-cypher mono">{recall.cypher}</pre>}
+                    {recall.query && <pre className="dc-query mono">{recall.query}</pre>}
                   </div>
                 ) : <div className="dc-recall caption faint">{t('dir.recallEmpty')}</div>}
               </div>

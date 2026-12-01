@@ -15,7 +15,7 @@ import type { ID, Locale, Memory, User } from '../../shared/types';
 import { BrainStore } from './store';
 import { detectSignals, type EntityMention, type Signal } from './signals';
 import {
-  SELF_SLUG, givenName, isRelationWord, knownPeople, memorySlug, placeKey, relationFromAsker, relationWordIn, resolvePerson, slugOf, worthAPage,
+  SELF_SLUG, eraLabel, givenName, isRelationWord, memoryEra, knownPeople, memorySlug, placeKey, relationFromAsker, relationWordIn, resolvePerson, slugOf, worthAPage,
 } from './resolve';
 import type { FamilyPersonFact } from '../brain/contract';
 import { compilePage, mergeThreads, shownValue, type CompileEnv } from './compile';
@@ -54,7 +54,6 @@ const STALE_THREAD_MS = 30 * 86400_000;
 /** which gap is most worth one gentle question: a contradiction first, an untold story last */
 const THREAD_PRIORITY: OpenThread['kind'][] = ['contradiction', 'missing_when', 'missing_where', 'missing_relation', 'missing_who', 'untold'];
 const clip = (s: string, n: number) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
-const eraLabel = (y: number, l: Locale) => (l === 'ko' ? `${Math.floor(y / 10) * 10}년대` : `${Math.floor(y / 10) * 10}s`);
 
 type Env = CompileEnv & { visible: (slug: string) => boolean; canon: (slug: string) => BrainPage | undefined };
 
@@ -120,7 +119,7 @@ export class MemoryBrain {
   }
 
   private mergedFrom(slug: string): string[] {
-    return this.store.pages().filter(p => p.mergedInto && this.canonical(p.slug)?.slug === slug).map(p => p.slug);
+    return this.store.mergedFrom(slug);
   }
 
   /** Fold one page into another (GBrain: the old slug redirects, a supersedes link records it, the timeline keeps both). */
@@ -207,7 +206,7 @@ export class MemoryBrain {
       this.link(mp.slug, pl.slug, 'took_place_at', m.place, m.id, at);
       touched.add(pl.slug);
     }
-    const era = m.era ?? (m.year ? eraLabel(m.year, L) : undefined);
+    const era = memoryEra(m, L);
     if (era) {
       const ep = this.ensure('era', era, era, at);
       this.entry(ep.slug, { ...base, summary: mt(L, 'tl.era', { title: m.title }) });
