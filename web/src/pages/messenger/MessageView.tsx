@@ -43,7 +43,7 @@ export function MessageView({ room, variant, onReply, onMenu, onOpenArtifact, ju
   const [showJump, setShowJump] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  // unread divider: fixed when the window opens (Telegram keeps it until you leave)
+  // unread divider: fixed when the window opens (it stays until you leave)
   const [unreadFrom] = useState<string | null>(() => {
     const seen = room.reads?.[meId ?? ''] ?? '';
     return list.find(m => m.createdAt > seen && m.senderId !== meId && m.senderId !== SYSTEM_ID)?.id ?? null;
@@ -90,10 +90,12 @@ export function MessageView({ room, variant, onReply, onMenu, onOpenArtifact, ju
     prevLast.current = list.at(-1)?.id;
   }, [list, meId, toBottom]);
 
-  // late-growing content (photos, cards) keeps a pinned list at the bottom
+  // late-growing content (photos, cards) and a shrinking view (reply buttons, a reply bar, the phone keyboard) keep a
+  // list that was at the bottom at the bottom
   useEffect(() => {
     const el = scrollRef.current; if (!el) return;
     const ro = new ResizeObserver(() => { if (atBottom.current) toBottom(); });
+    ro.observe(el);
     const inner = el.firstElementChild; if (inner) ro.observe(inner);
     return () => ro.disconnect();
   }, [toBottom]);

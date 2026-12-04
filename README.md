@@ -3,9 +3,9 @@
 **어르신의 기억을 지키고, 가족을 다시 잇는 AI 동반자.**
 An AI companion that turns a senior's old photos and stories into a living memory graph — and brings the family back around those memories.
 
-## 타치 메신저 · Tachi Messenger (텔레그램 수준, 멀티 창)
+## 타치 메신저 · Tachi Messenger (세 칸 화면, 큰 글씨)
 
-<http://localhost:4100/m>에서 열려요. 세 사람이 세 창에서 동시에 대화하는 데모는 [/m/stage](http://localhost:4100/m/stage)예요.
+<http://localhost:4100/m>에서 열려요. 넓은 화면은 **대화 목록 | 대화 | 정보** 세 칸이고, 휴대폰은 한 칸에서 화면이 옆으로 밀려 들어와요. 글씨는 처음부터 커요(메시지 18px, 어머님은 21px). 버튼은 꼭 필요한 것만 남겼어요. 세 사람이 동시에 대화하는 데모는 [/m/stage](http://localhost:4100/m/stage)예요.
 
 - **세 가지 대화**
   - **노인:타치**: 어머님과 타치의 1:1
@@ -15,19 +15,20 @@ An AI companion that turns a senior's old photos and stories into a living memor
   - 보내면 바로 말풍선이 떠요 (🕓 → ✓ → ✓✓)
   - 기기 캐시로 앱을 바로 열어요
   - 긴 대화는 위로 올리면 이전 메시지를 이어서 불러와요
-  - 답장, 수정, 삭제, 반응(❤️), 검색, 입력 중·접속 상태, 고정, 폴더, 단축키(⌘K, Alt+↑↓)
-- **멀티 창**: 창을 3개까지 나란히 띄우고(⌘/Ctrl+클릭), 대화마다 새 창으로 띄울 수 있어요. 휴대폰에서는 창 띠로 바꿔요.
+  - 답장, 수정, 삭제, 반응(❤️), 검색(목록 전체, 대화 안), 입력 중·접속 상태, 고정, 단축키(⌘K, Alt+↑↓)
+- **정보 칸**: 헤더의 이름을 누르면 열려요. 대화 설명, 멤버와 접속 상태, 주고받은 사진, 맨 위에 고정
+- **메뉴 하나**: ☰ 안에 글씨 크기(크게 / 아주 크게)와 새 대화가 있어요. 대화는 목록에서 ⌘/Shift+클릭하면 새 창으로 떠요
 - **측정** (로컬 Chromium)
 
 | 측정 | 결과 |
 |---|---|
 | 보내기 → 서버 확인 | p95 3 ms |
-| Enter → 말풍선 | 21 ms |
-| 대화 전환 | 20 ms |
-| 300개짜리 대화 열기 | 7 ms |
-| 캐시로 다시 열기 | 347 ms |
+| Enter → 말풍선 | 18 ms |
+| 대화 전환 | 14 ms |
+| 300개짜리 대화 열기 | 6 ms |
+| 캐시로 다시 열기 | 334 ms |
 
-설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요. 화면 디자인 v2(사람별 색, 타치의 답 키보드와 카드 버튼, 대화 안 검색, 추억 낙서 벽지)는 [docs/messenger/UI-V2.md](docs/messenger/UI-V2.md)에 있어요.
+설계와 텔레그램 비교표는 [docs/messenger/DESIGN.md](docs/messenger/DESIGN.md)에 있어요. 화면 디자인 v2(사람별 색, 타치의 답 키보드와 카드 버튼, 대화 안 검색, 추억 낙서 벽지)는 [docs/messenger/UI-V2.md](docs/messenger/UI-V2.md)에 있어요. 화면 구조 v3(세 칸, 큰 글씨, 줄인 버튼)는 [docs/messenger/UI-V3.md](docs/messenger/UI-V3.md)에 있어요. 화면 배치는 Telegram Web A를 참고만 했고, 코드는 모두 새로 써서 MIT 그대로예요.
 
 ## 기억 뇌 · Memory Brain (GBrain 구조)
 

@@ -1,6 +1,6 @@
-// Messenger QA: screenshots + real-browser timings.
-//   BASE=http://localhost:4400 OUT=docs/messenger/shots npx tsx scripts/qa/messenger-capture.ts
-// (server: npm run build && NODE_ENV=production PORT=4400 TACHI_DATA_DIR=<tmp> npx tsx server/index.ts)
+// Messenger QA: screenshots + real-browser timings (v3: list | chat | info, one chat at a time).
+//   BASE=http://localhost:4400 OUT=docs/messenger/v3/standard npx tsx scripts/qa/messenger-capture.ts
+// (server: npm run build && NODE_ENV=production PORT=4400 TACHI_LOCALE=ko TACHI_DATA_DIR=<tmp> npx tsx server/index.ts)
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -9,7 +9,7 @@ import type { Page } from 'playwright';
 const { chromium } = createRequire(import.meta.url)('playwright') as typeof import('playwright');
 
 const BASE = process.env.BASE ?? 'http://localhost:4400';
-const OUT = process.env.OUT ?? 'docs/messenger/shots';
+const OUT = process.env.OUT ?? 'docs/messenger/v3/standard';
 fs.mkdirSync(OUT, { recursive: true });
 const results: Record<string, string> = {};
 
@@ -29,12 +29,12 @@ async function seedLongChat(): Promise<string> {
   return room.id;
 }
 
-async function shot(page: Page, name: string) { await page.waitForTimeout(250); await page.screenshot({ path: path.join(OUT, `${name}.png`) }); console.log('  shot', name); }
+async function shot(page: Page, name: string) { await page.mouse.move(2, (page.viewportSize()?.height ?? 800) - 2); await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, `${name}.png`) }); console.log('  shot', name); }
 
 /** ms from pressing Enter to (1) the bubble on screen, (2) the server-confirmed tick. */
-async function measureSend(page: Page, paneIndex: number, text: string) {
-  return page.evaluate(async ({ paneIndex, text }) => {
-    const pane = document.querySelectorAll('.tm-pane')[paneIndex];
+async function measureSend(page: Page, text: string) {
+  return page.evaluate(async (text) => {
+    const pane = document.querySelector('.tm-chat')!;
     const ta = pane.querySelector('textarea') as HTMLTextAreaElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
     setter.call(ta, text); ta.dispatchEvent(new Event('input', { bubbles: true }));
@@ -50,14 +50,32 @@ async function measureSend(page: Page, paneIndex: number, text: string) {
       await new Promise(r => requestAnimationFrame(() => r(null)));
     }
     return { shown, confirmed };
-  }, { paneIndex, text });
+  }, text);
+}
+
+/** Click a chat row and wait until the middle column shows it (with a message). */
+async function openTimed(page: Page, roomId: string) {
+  return page.evaluate(async (id) => {
+    const row = document.querySelector<HTMLElement>(`.tm-chatrow[data-room="${id}"]`)!;
+    const title = row.querySelector('.tm-rowtop b span')?.textContent ?? '';
+    const t0 = performance.now();
+    row.click();
+    while (performance.now() - t0 < 3000) {
+      const chat = document.querySelector('.tm-chat');
+      if (chat?.querySelector('.tm-who-text b span')?.textContent === title && chat.querySelector('.tm-row')) break;
+      await new Promise(r => requestAnimationFrame(() => r(null)));
+    }
+    const ms = performance.now() - t0;
+    await new Promise(r => setTimeout(r, 300));
+    return { ms, rows: document.querySelectorAll('.tm-chat .tm-row').length };
+  }, roomId);
 }
 
 async function main() {
   const longRoom = await seedLongChat();
   const browser = await chromium.launch();
 
-  // ── desktop multi-window (jieun) ──
+  // ── desktop (jieun) ──
   const desk = await browser.newContext({ viewport: { width: 1600, height: 940 }, deviceScaleFactor: 1, locale: 'ko-KR' });
   await desk.addInitScript('window.__name = (f) => f;'); // tsx keepNames helper inside page.evaluate callbacks
   await desk.addInitScript(() => {
@@ -69,108 +87,69 @@ async function main() {
   const errors: string[] = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(`${BASE}/m?as=jieun`);
-  await page.waitForSelector('.tm-pane .tm-row', { timeout: 15000 });
+  await page.waitForSelector('.tm-chat .tm-row', { timeout: 15000 });
   results['cold load → first message (no cache)'] = `${Math.round(await page.evaluate(() => (window as unknown as { __firstRow: number }).__firstRow))} ms`;
   await page.waitForTimeout(800);
   await page.reload();
-  await page.waitForSelector('.tm-pane .tm-row', { timeout: 15000 });
+  await page.waitForSelector('.tm-chat .tm-row', { timeout: 15000 });
   results['reload → first message (device cache)'] = `${Math.round(await page.evaluate(() => (window as unknown as { __firstRow: number }).__firstRow))} ms`;
   await page.waitForTimeout(600);
 
-  // three windows: Tachi (personal) · family group · long DM
-  await page.locator(`.tm-chatrow[data-room="${longRoom}"]`).click({ modifiers: ['Control'] });
+  await page.locator(`.tm-chatrow[data-room="${longRoom}"]`).click();
   await page.waitForTimeout(500);
-  const panes = await page.locator('.tm-pane').count();
-  results['windows open side by side'] = `${panes}`;
-
-  const s1 = await measureSend(page, 1, `속도 측정 ${Date.now()}`);
-  const s2 = await measureSend(page, 1, `한 번 더 ${Date.now()}`);
+  const s1 = await measureSend(page, `속도 측정 ${Date.now()}`);
+  const s2 = await measureSend(page, `한 번 더 ${Date.now()}`);
   results['Enter → bubble on screen'] = `${Math.round(Math.max(s1.shown, s2.shown))} ms`;
   results['Enter → server-confirmed ✓'] = `${Math.round(Math.max(s1.confirmed, s2.confirmed))} ms`;
 
-  // chat switch time: click a row, wait for its header
-  const sw = await page.evaluate(async () => {
-    const rows = [...document.querySelectorAll<HTMLElement>('.tm-chatrow[data-room]')];
-    const times: number[] = [];
-    for (const r of rows.slice(0, 4)) {
-      const t0 = performance.now();
-      r.click();
-      const title = r.querySelector('.tm-rowtop b')?.textContent ?? '';
-      while (performance.now() - t0 < 3000) {
-        if ([...document.querySelectorAll('.tm-pane.tm-active .tm-head-text h2')].some(h => h.textContent === title)) break;
-        await new Promise(res => requestAnimationFrame(() => res(null)));
-      }
-      times.push(performance.now() - t0);
-    }
-    return Math.max(...times);
-  });
-  results['chat switch (click → window shows it)'] = `${Math.round(sw)} ms`;
+  // chat switch time: click each row, wait for the middle column to show it
+  const ids = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.tm-chatrow[data-room]')].map(r => r.dataset.room!).slice(0, 4));
+  let worst = 0;
+  for (const id of ids.filter(x => x !== longRoom)) worst = Math.max(worst, (await openTimed(page, id)).ms);
+  results['chat switch (click → chat shows it)'] = `${Math.round(worst)} ms`;
 
-  // open the 300-message chat fresh in a single window: only the newest page is in the DOM
-  while (await page.locator('.tm-pane .tm-pane-head button[aria-label="창 닫기"]').count() > 0) {
-    await page.locator('.tm-pane .tm-pane-head button[aria-label="창 닫기"]').last().click();
-    await page.waitForTimeout(150);
-  }
-  await page.locator('.tm-chatrow').first().click();
-  await page.waitForTimeout(300);
-  const big = await page.evaluate(async (id) => {
-    const row = document.querySelector<HTMLElement>(`.tm-chatrow[data-room="${id}"]`)!;
-    const title = row.querySelector('.tm-rowtop b')?.textContent ?? '';
-    const t0 = performance.now();
-    row.click();
-    while (performance.now() - t0 < 3000) {
-      const pane = document.querySelector('.tm-pane.tm-active');
-      if (pane?.querySelector('.tm-head-text h2')?.textContent === title && pane.querySelector('.tm-row')) break;
-      await new Promise(r => requestAnimationFrame(() => r(null)));
-    }
-    const ms = performance.now() - t0;
-    await new Promise(r => setTimeout(r, 300));
-    return { ms, rows: document.querySelectorAll('.tm-pane.tm-active .tm-row').length };
-  }, longRoom);
+  // the 300-message chat: only the newest page is in the DOM
+  const big = await openTimed(page, longRoom);
   results['open 300-message chat'] = `${Math.round(big.ms)} ms (${big.rows} rows in DOM)`;
-  // scroll up: older pages arrive and the reader stays in place
   const older = await page.evaluate(async () => {
-    const sc = document.querySelector<HTMLElement>('.tm-pane.tm-active .tm-scroll')!;
-    const before = document.querySelectorAll('.tm-pane.tm-active .tm-row').length;
-    const t0 = performance.now();
+    const sc = document.querySelector<HTMLElement>('.tm-chat .tm-scroll')!;
+    const before = document.querySelectorAll('.tm-chat .tm-row').length;
     for (let i = 0; i < 12; i++) { sc.scrollTop = Math.max(0, sc.scrollTop - 4000); sc.dispatchEvent(new Event('scroll')); await new Promise(r => setTimeout(r, 160)); }
-    return { before, after: document.querySelectorAll('.tm-pane.tm-active .tm-row').length, ms: performance.now() - t0 };
+    return { before, after: document.querySelectorAll('.tm-chat .tm-row').length };
   });
   results['scroll up: older messages paged in'] = `${older.before} → ${older.after} rows`;
 
-  // put the three windows back: personal + family + long DM
-  await page.locator('.tm-chatrow').first().click();
-  for (const name of ['우리 가족', '수연']) { await page.locator('.tm-chatrow', { hasText: name }).first().click({ modifiers: ['Control'] }); await page.waitForTimeout(200); }
+  // the family group with its info column
+  await page.locator('.tm-chatrow', { hasText: '우리 가족' }).first().click();
   await page.waitForTimeout(500);
-  await shot(page, '01-desktop-three-windows');
+  if (!(await page.locator('.tm-right.tm-show').count())) await page.locator('.tm-who').click();
+  await page.waitForTimeout(400);
+  await shot(page, '01-desktop-family-info');
 
-  // context menu on a bubble
-  const bubble = page.locator('.tm-pane').nth(1).locator('.tm-row.tm-mine .tm-bubble').last();
-  await bubble.click({ button: 'right' });
+  // context menu on my bubble
+  await page.locator('.tm-chat .tm-row.tm-mine .tm-bubble').last().click({ button: 'right' });
   await shot(page, '02-context-menu');
   await page.keyboard.press('Escape');
-  await page.mouse.click(5, 5);
 
   // reply to Tachi in the family group → Tachi answers there
-  const famPane = page.locator('.tm-pane').filter({ has: page.locator('h2', { hasText: '우리 가족' }) }).first();
-  const tachiMsg = famPane.locator('.tm-row.tm-other').filter({ has: page.locator('.tm-from-tachi') }).last();
+  const tachiMsg = page.locator('.tm-chat .tm-row.tm-other').filter({ has: page.locator('.tm-from-tachi') }).last();
   if (await tachiMsg.count()) {
     await tachiMsg.locator('.tm-bubble').click({ button: 'right' });
     await page.locator('.tm-menu button', { hasText: '답장' }).click();
-    await famPane.locator('textarea').fill('그럼 이번 주말엔 어떠셨는지도 알려 줘요');
-    await famPane.locator('textarea').press('Enter');
+    await page.locator('.tm-chat textarea').fill('그럼 이번 주말엔 어떠셨는지도 알려 줘요');
+    await page.locator('.tm-chat textarea').press('Enter');
     await page.waitForTimeout(3500);
     await shot(page, '03-group-reply-to-tachi');
   }
 
   // personal Tachi: catch-up
-  const mePane = page.locator('.tm-pane').filter({ has: page.locator('p', { hasText: '나만 보는' }) }).first();
-  if (await mePane.count()) {
-    await mePane.locator('textarea').fill('가족방 요약해 줘');
-    await mePane.locator('textarea').press('Enter');
-    await page.waitForTimeout(2500);
-    await shot(page, '04-personal-tachi-catchup');
-  }
+  const personal = page.locator('.tm-chatrow', { hasText: '타치' }).first();
+  await personal.click();
+  await page.waitForTimeout(400);
+  await page.locator('.tm-chat textarea').fill('가족방 요약해 줘');
+  await page.locator('.tm-chat textarea').press('Enter');
+  await page.waitForTimeout(2500);
+  await shot(page, '04-personal-tachi-catchup');
 
   // search
   await page.keyboard.press('Control+k');
@@ -178,12 +157,13 @@ async function main() {
   await page.waitForTimeout(700);
   await shot(page, '05-search');
 
-  // ── senior, large text ──
+  // ── senior, extra-large text (her default) ──
   const sp = await desk.newPage();
   await sp.goto(`${BASE}/m?as=mom`);
-  await sp.waitForSelector('.tm-pane .tm-row');
+  await sp.waitForSelector('.tm-chat .tm-row');
   await sp.waitForTimeout(600);
-  await shot(sp, '06-senior-large-text');
+  results['senior message text'] = `${await sp.evaluate(() => getComputedStyle(document.querySelector('.tm-bubble')!).fontSize)}`;
+  await shot(sp, '06-senior-xl-text');
 
   // ── phone (minjun) ──
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: 'ko-KR', hasTouch: true, isMobile: true });
@@ -195,15 +175,15 @@ async function main() {
   await pp.waitForTimeout(800);
   await shot(pp, '07-phone-list');
   await pp.locator('.tm-chatrow', { hasText: '타치' }).first().click();
-  await pp.waitForSelector('.tm-pane');
-  await pp.locator('textarea').fill('엄마 요즘 어떠셔?');
-  await pp.locator('textarea').press('Enter');
+  await pp.waitForSelector('.tm-narrow[data-view="chat"] .tm-chat');
+  await pp.locator('.tm-l-chat textarea').fill('엄마 요즘 어떠셔?');
+  await pp.locator('.tm-l-chat textarea').press('Enter');
   await pp.waitForTimeout(2500);
   await shot(pp, '08-phone-personal-tachi');
   const overflow = await pp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   results['phone horizontal overflow'] = `${overflow}px`;
 
-  // ── multi-window stage (three people) ──
+  // ── everyone at once (three people) ──
   const st = await browser.newContext({ viewport: { width: 1680, height: 1000 }, deviceScaleFactor: 1, locale: 'ko-KR' });
   const stp = await st.newPage();
   await stp.goto(`${BASE}/m/stage`);

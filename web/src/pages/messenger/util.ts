@@ -3,8 +3,6 @@ import { SYSTEM_ID, TACHI_ID } from '../../../../shared/constants';
 import type { ID, Locale, Message, Room, User } from '../../../../shared/types';
 import type { LocalMessage } from '../../lib/store';
 
-export type Folder = 'all' | 'tachi' | 'groups' | 'direct';
-export const folderOf = (r: Room): Exclude<Folder, 'all'> => (r.type === 'family' ? 'groups' : r.type === 'dm' ? 'direct' : 'tachi');
 export const isTachiChat = (r: Room): boolean => r.type === 'tachi' || r.type === 'personal' || r.type === 'side';
 
 export function peerOf(r: Room, me: ID | null): ID | undefined {
@@ -102,7 +100,7 @@ export function agoLabel(iso: string, locale: Locale): string {
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)}m ago` : s < 86400 ? `${Math.floor(s / 3600)}h ago` : `${Math.floor(s / 86400)}d ago`;
 }
 
-// ── per-device prefs (pins, drafts, windows) ───────────────────────────────
+// ── per-device prefs (pins, drafts, open chat, text size) ───────────────────────────────
 export function loadPref<T>(key: string, fallback: T): T {
   try { const v = localStorage.getItem(key); return v ? (JSON.parse(v) as T) : fallback; } catch { return fallback; }
 }

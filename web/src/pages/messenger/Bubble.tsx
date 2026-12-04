@@ -1,6 +1,8 @@
 // One message row. Memoized: re-renders only when its message object, receipt or grouping changes.
+// No buttons on the row itself: reply, copy, edit, delete and reactions are in the menu (right-click or long-press);
+// on a touch screen a swipe to the left replies.
 import { memo, useRef, useState } from 'react';
-import { AlertCircle, Check, CheckCheck, Clock3, CornerUpLeft } from 'lucide-react';
+import { AlertCircle, Check, CheckCheck, Clock3 } from 'lucide-react';
 import { TACHI_ID } from '../../../../shared/constants';
 import type { Message, User } from '../../../../shared/types';
 import type { LocalMessage } from '../../lib/store';
@@ -51,7 +53,7 @@ function BubbleImpl(p: BubbleProps) {
   const pressTimer = useRef<number | undefined>(undefined);
   const touch = useRef<{ x: number; y: number; dx: number } | null>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  // a message that just arrived slides in (Telegram); history that loads with the chat does not
+  // a message that just arrived slides in; history that loads with the chat does not
   const [fresh] = useState(() => Date.now() - Date.parse(m.createdAt) < 4000);
 
   if (m.kind === 'system' || m.senderId === 'system') {
@@ -76,7 +78,7 @@ function BubbleImpl(p: BubbleProps) {
     const dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
     if (Math.abs(dx) > 8 || dy > 8) window.clearTimeout(pressTimer.current);
     if (dy > 24) { touch.current = null; if (rowRef.current) rowRef.current.style.transform = ''; return; }
-    s.dx = Math.min(0, Math.max(-72, dx)); // swipe left to reply (Telegram)
+    s.dx = Math.min(0, Math.max(-72, dx)); // swipe left to reply
     if (rowRef.current) rowRef.current.style.transform = s.dx < -6 ? `translateX(${s.dx}px)` : '';
   };
   const onTouchEnd = () => {
@@ -142,7 +144,6 @@ function BubbleImpl(p: BubbleProps) {
         )}
         {m.meta?.toolsUsed?.length ? <div className="tm-tools">✓ {m.meta.toolsUsed.join(' · ')}</div> : null}
       </div>
-      {!mine && <button type="button" className="tm-replybtn" aria-label={p.labels.reply} onClick={() => p.onReply(m)}><CornerUpLeft size={16} /></button>}
     </div>
   );
 }

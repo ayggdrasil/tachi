@@ -1,4 +1,4 @@
-// Device cache (Telegram-style instant open): the last chats and messages are painted from localStorage before the
+// Device cache (instant open): the last chats and messages are painted from localStorage before the
 // socket answers, then replaced by the server's bootstrap (the server stays the source of truth, incl. privacy projection).
 import type { ID, Message } from '../../../../shared/types';
 import { getState, hydrateFromCache, subscribe, type LocalMessage } from '../../lib/store';

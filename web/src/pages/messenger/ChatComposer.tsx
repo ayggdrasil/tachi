@@ -1,5 +1,6 @@
 // Composer: Enter sends (Shift+Enter newline, IME-safe), drafts per chat, reply / edit bars, ↑ edits my last message,
-// photo button, dictation (ko-KR / en-US), typing signal. Mic when empty, send when there is text (Telegram).
+// photo button, dictation (ko-KR / en-US), typing signal. Mic when empty, send when there is text.
+// Only what is needed: the field, a photo button inside it, and one round send / mic button beside it.
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard, Mic, Paperclip, Pencil, Reply, Send, Square, X } from 'lucide-react';
 import type { Message, Room } from '../../../../shared/types';
@@ -11,7 +12,7 @@ import { isTachiChat, loadPref, savePref } from './util';
 export interface ComposerHandle { focus: () => void; reply: (m: Message) => void; edit: (m: Message) => void }
 type SR = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null };
 
-/** Tachi's suggested answers to its latest question (Telegram's bot reply keyboard). */
+/** Tachi's suggested answers to its latest question (a bot reply keyboard). */
 export interface ReplyKeyboard { id: string; options: string[] }
 
 export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: string; replyName: (m: Message) => string; onSent?: () => void; onToast: (t: string) => void; keyboard?: ReplyKeyboard }>(
@@ -41,7 +42,7 @@ export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: st
     useLayoutEffect(() => {
       const el = ta.current; if (!el) return;
       el.style.height = 'auto';
-      el.style.height = `${Math.min(168, el.scrollHeight)}px`;
+      el.style.height = `${Math.min(200, el.scrollHeight)}px`;
     }, [text]);
     useEffect(() => () => rec.current?.stop(), []);
 
@@ -114,18 +115,18 @@ export const ChatComposer = forwardRef<ComposerHandle, { room: Room; persona: st
         <div className="tm-compose-line">
           <div className="tm-inputrow">
             <input ref={file} type="file" accept="image/*" hidden onChange={onFile} />
-            <button type="button" className="tm-icon" aria-label={t('attach')} onClick={() => file.current?.click()} disabled={!!editing}><Paperclip size={21} /></button>
             <label className="sr-only" htmlFor={`tm-in-${room.id}`}>{placeholder}</label>
             <textarea id={`tm-in-${room.id}`} ref={ta} className="tm-input" rows={1} value={text} placeholder={placeholder}
               onChange={e => onChange(e.target.value)} onKeyDown={onKeyDown} maxLength={2000} />
             {keyboard && keyboard.options.length > 0 && !editing && (
               <button type="button" className={`tm-icon${kbOpen ? ' tm-on' : ''}`} aria-pressed={kbOpen} aria-label={kbOpen ? t('kbHide') : t('kbShow')} title={kbOpen ? t('kbHide') : t('kbShow')}
-                onClick={() => setKbHiddenFor(kbOpen ? keyboard.id : null)}><Keyboard size={20} /></button>
+                onClick={() => setKbHiddenFor(kbOpen ? keyboard.id : null)}><Keyboard size={23} /></button>
             )}
+            {!editing && <button type="button" className="tm-icon" aria-label={t('attach')} title={t('attach')} onClick={() => file.current?.click()}><Paperclip size={23} /></button>}
           </div>
           {text.trim()
-            ? <button type="button" className="tm-send" aria-label={t('send')} onClick={submit}><Send size={20} /></button>
-            : <button type="button" className={`tm-send tm-mic${listening ? ' tm-listening' : ''}`} aria-pressed={listening} aria-label={listening ? t('micStop') : t('mic')} onClick={toggleMic}>{listening ? <Square size={18} /> : <Mic size={22} />}</button>}
+            ? <button type="button" className="tm-send" aria-label={t('send')} onClick={submit}><Send size={23} /></button>
+            : <button type="button" className={`tm-send tm-mic${listening ? ' tm-listening' : ''}`} aria-pressed={listening} aria-label={listening ? t('micStop') : t('mic')} onClick={toggleMic}>{listening ? <Square size={20} /> : <Mic size={25} />}</button>}
         </div>
         {kbOpen && (
           <div className={`tm-kb${keyboard!.options.some(o => o.length > 12) ? ' tm-kb-wide' : ''}`} role="group" aria-label={t('kbTitle')}>
