@@ -1,7 +1,8 @@
 // Shared server context (singleton). Filled by createApp() or the reset script.
 import type { Server, Socket } from 'socket.io';
 import type { Brain } from '../brain/contract';
-import type { MemoryGraph, Mirror } from '../graph/contract';
+import type { MemoryGraph } from '../graph/contract';
+import type { GbrainSync } from '../gbrain/sync';
 import type { MemoryBrain } from '../memory/index';
 import type { Embedder } from '../memory/embedder';
 import type { EmbeddingWorker } from '../memory/embedIndex';
@@ -18,8 +19,8 @@ export interface Ctx {
   db: Db;
   /** the memory graph: a view of the memory brain + the record (nothing stored) */
   graph: MemoryGraph;
-  /** the optional GBrain mirror (no-op unless TACHI_GBRAIN_URL / TACHI_GBRAIN_TOKEN) */
-  mirror: Mirror;
+  /** one-way sync of the family projection to the family's own GBrain (only with TACHI_GBRAIN_URL / TACHI_GBRAIN_TOKEN) */
+  sync?: GbrainSync;
   /** meaning vectors: the provider, the background worker that keeps memories and pages embedded, hybrid recall */
   embedder: Embedder;
   embeddings: EmbeddingWorker;

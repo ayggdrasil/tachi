@@ -17,6 +17,8 @@ const ko = {
   'lk.knows': '아는 사이', 'lk.mentions': '언급', 'lk.supersedes': '합친 페이지',
   how: 'GBrain 방식: 한 사람·장소·시기·기억마다 한 페이지. 위는 다시 쓰는 요약, 아래는 추가만 되는 근거 기록.',
   home: '처음으로', messenger: '메신저',
+  export: '내려받기 · GBrain 형식', exporting: '묶는 중…',
+  exportedAll: '전체 {p}쪽, 연결 {l}개를 내려받았어요.', exportedFamily: '가족에게 공유된 기억으로 만든 {p}쪽, 연결 {l}개를 내려받았어요.',
 };
 type Dict = typeof ko;
 const en: Dict = {
@@ -35,6 +37,8 @@ const en: Dict = {
   'lk.knows': 'knows', 'lk.mentions': 'mentions', 'lk.supersedes': 'merged page',
   how: 'The GBrain way: one page per person, place, era and memory. Above the line a rewritten summary, below it an append-only evidence log.',
   home: 'Home', messenger: 'Messenger',
+  export: 'Download · GBrain format', exporting: 'Packing…',
+  exportedAll: 'Downloaded all {p} pages and {l} links.', exportedFamily: 'Downloaded {p} pages and {l} links built from memories shared with the family.',
 };
 export type BKey = keyof Dict;
 export function useB(): (k: BKey, vars?: Record<string, string | number>) => string {

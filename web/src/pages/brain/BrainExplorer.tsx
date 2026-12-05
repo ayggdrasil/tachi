@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeft, BookOpen, CalendarClock, Code2, Hash, Link2, MapPin, MessagesSquare, Search, Sparkles, UserRound, Users, Wand2, Wrench,
+  ArrowLeft, BookOpen, CalendarClock, Code2, Download, Hash, Link2, MapPin, MessagesSquare, Search, Sparkles, UserRound, Users, Wand2, Wrench,
 } from 'lucide-react';
 import { DIRECTOR_ID, SENIOR_ID, usersFor } from '../../../../shared/constants';
 import type { BrainPageRow, BrainPageType, BrainPageView, BrainStats, DreamReport, TimelineEntry } from '../../../../shared/memoryBrain';
@@ -75,6 +75,7 @@ function BrainFor({ persona }: { persona: ID }) {
   const [flash, setFlash] = useState<Set<string>>(new Set());
   const [dreamMsg, setDreamMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [packing, setPacking] = useState(false);
   const slug = sp.get('p') ?? '';
   const slugRef = useRef(slug);
   slugRef.current = slug;
@@ -133,6 +134,20 @@ function BrainFor({ persona }: { persona: ID }) {
     });
   };
 
+  // the brain as GBrain markdown: the server decides the scope (hers in full, or the family projection) and hands back
+  // a one-time link, which the browser downloads as a file
+  const download = () => {
+    setPacking(true);
+    getSocket().emit('brain:export', {}, r => {
+      setPacking(false);
+      if ('error' in r) { setDreamMsg(r.error); return; }
+      const a = document.createElement('a');
+      a.href = r.url; a.download = r.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setDreamMsg(t(r.scope === 'all' ? 'exportedAll' : 'exportedFamily', { p: r.pages, l: r.links }));
+    });
+  };
+
   if (status !== 'ready' && !rows.length) return <div className="mb-center"><p className="mb-faint">{t('connecting')}</p></div>;
   if (denied) return <div className="mb-center"><p>{t('denied')}</p><a className="mb-link" href="/">{t('home')}</a></div>;
 
@@ -185,9 +200,12 @@ function BrainFor({ persona }: { persona: ID }) {
       </ul>
       <footer className="mb-side-foot">
         <p className="mb-faint">{t('how')}</p>
-        {canDream && (
-          <button className="mb-btn" onClick={dream} disabled={busy}><Wand2 size={16} strokeWidth={1.6} aria-hidden /> {busy ? t('dreaming') : t('dream')}</button>
-        )}
+        <div className="mb-actions">
+          {canDream && (
+            <button className="mb-btn" onClick={dream} disabled={busy}><Wand2 size={16} strokeWidth={1.6} aria-hidden /> {busy ? t('dreaming') : t('dream')}</button>
+          )}
+          <button className="mb-btn" onClick={download} disabled={packing}><Download size={16} strokeWidth={1.6} aria-hidden /> {packing ? t('exporting') : t('export')}</button>
+        </div>
         {dreamMsg && <p className="mb-note" role="status">{dreamMsg}</p>}
         {stats?.lastDreamAt && <p className="mb-faint">{t('lastDream', { t: new Date(stats.lastDreamAt).toLocaleString(locale === 'ko' ? 'ko-KR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' }) })}</p>}
       </footer>

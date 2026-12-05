@@ -1,6 +1,6 @@
 # 타치 기억 뇌 (Memory Brain): GBrain 구조로 어머님의 기억을 기억하고 구조화하는 에이전트
 
-> 본 제품 최종 설계(저장소 일원화: PostgreSQL + pgvector, GBrain 모델, Kùzu·SQLite·미러 제거)는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다. P1(PostgreSQL)과 P2(Kùzu 제거, 그래프는 기억 뇌의 view)는 끝났다.
+> 본 제품 최종 설계(저장소 일원화: PostgreSQL + pgvector, GBrain 모델, Kùzu·SQLite·미러 제거)는 [ARCHITECTURE.md](ARCHITECTURE.md)에 있다. P1~P5가 모두 끝났다: PostgreSQL, Kùzu 제거, 뜻으로 찾기, DB가 지키는 개인정보, 그리고 GBrain은 저장소가 아니라 내보내는 곳(내려받기와 가족 소유 GBrain 동기화).
 
 > 한 줄 요약: 어머님이 하신 말과 저장한 기억을 사람·장소·시절·일·기억 단위의 **페이지**로 쌓아요. 페이지마다 위는 근거가 들어올 때마다 **다시 쓰는 요약**, 아래는 **추가만 되는 근거 기록**이에요.
 >
@@ -65,10 +65,10 @@ TimelineEntry {
 BrainLink { from, to, type, context, source /* 'chat:<msgId>' | memoryId | 'relation' | 'maintenance' */, at }
 ```
 
-- **Slug.** GBrain 미러와 같은 규칙(`slugSegment`)을 써서 같은 페이지 자리에 놓여요. 예: `people/박영수`, `places/busan-haeundae`, `memories/mem-haeundae-1988`.
+- **Slug.** GBrain과 같은 규칙(`slugSegment`, `server/memory/slug.ts`)이라 내려받기와 가족 소유 GBrain에서도 같은 이름이에요. 예: `people/박영수`, `places/busan-haeundae`, `memories/mem-haeundae-1988`.
 - **저장소.** PostgreSQL(로컬은 PGLite)의 `brain_pages`, `brain_evidence`, `brain_links` 표예요(P1 이전에는 `tachi.db`의 `mb_*` 표). 가구 단위로 메모리에 올려 두고 읽고, 쓰기는 순서대로 Postgres에 넣어요. 데모 리셋 때 함께 지우고, 리셋 후 다시 만들 때 자동 번호도 1부터 시작해요. 그래서 같은 기록으로 다시 만들면 근거 번호까지 똑같아요.
 
-페이지 예시 (실제 출력, `GBrain 마크다운` 보기와 미러에 쓰는 형식):
+페이지 예시 (실제 출력, `GBrain 마크다운` 보기와 내려받기·동기화에 쓰는 형식):
 
 ```markdown
 ---
@@ -103,7 +103,7 @@ relation: "남편"
 
 ```
 어머님 메시지 ─► ① 신호 감지 ─► ② 뇌에서 먼저 찾기 ─► ③ 근거 추가(타임라인) ─► ④ 요약 다시 쓰기 + 질문 갱신
-기억 저장 ──────┘                                                        └► 화면 푸시 · GBrain 미러
+기억 저장 ──────┘                                                        └► 화면 푸시 · 가족 GBrain 동기화
 타치가 답하기 전 ─► context(): 어머님 페이지 + 이 말에 걸린 페이지 + (있으면) 부드러운 질문 하나
 매일 03시 이후(데모 시계) / 버튼 ─► dream(): 합치기 · 상호 참조 · 주제 · 다시 쓰기 · 보고서
 ```
@@ -218,23 +218,25 @@ relation: "남편"
   - 기존 출처 재검증(`answerProvenance` / `stillPublic`)도 그대로 거쳐요.
   - 테스트로 보장해요: 답에 "경주", "영감", 비공개 결혼식, 지나가며 하신 1987이 없어요.
 
-## 6. GBrain 미러 v2
+## 6. GBrain으로 내보내기 (P5)
 
-`TACHI_GBRAIN_URL`이 있으면 바뀐 뇌 페이지를 `tachi/<slug>`에 **GBrain 형식 그대로** 써요. 형식은 frontmatter + 요약 + compiled truth + `---` + timeline이에요.
+GBrain은 두 번째 저장소가 아니에요. 진실은 타치 DB 하나이고, GBrain은 **내보내는 곳**이에요. 예전 미러(쓰기 대기열, 원본 기억 복사, 처음 켤 때 복사, GBrain에 묻는 깊은 회상)는 없앴어요. 자세한 기록은 [ARCHITECTURE.md 10.5](ARCHITECTURE.md#105-p5-구현-기록-완료).
 
-- **링크 타입.** 선언된 타입으로 바꿔요.
+- **내려받기.** `/brain` 아래 "내려받기 · GBrain 형식" 버튼이에요. 어머님(과 Director)은 전체를 받고, 가족은 탐색기에서 보는 것과 똑같은 **투영본**을 받아요. 묶음(zip)은 이렇게 생겼어요.
+  - `<slug>.md`: 페이지 하나가 파일 하나예요. 경로에서 `.md`를 빼면 slug예요.
+  - `links.json`: 페이지 사이의 연결(GBrain 연결 종류 + 타치 관계).
+  - `manifest.json`, `README.md`: 범위, 때, 개수.
+- **가족 소유 GBrain 동기화.** `TACHI_GBRAIN_URL`과 `TACHI_GBRAIN_TOKEN`이 있으면 가족 투영을 `<prefix>/<slug>`에 써요. 한쪽 방향이라 타치는 그쪽에서 아무것도 읽어 오지 않아요.
+  - 어머님의 대화는 투영에 없어서 쓰기가 하나도 생기지 않아요. 시각조차 바뀌지 않아요.
+  - 투영에서 빠진 페이지(비공개로 돌린 기억, 지운 기억)는 그쪽에서도 완전히 지워요.
+- **링크 타입.** 선언된 타입으로 바꿔요(`server/gbrain/format.ts`).
   - `appears_in` → `attended`
   - 남편·아내의 `family_of` → `partner_of`, 다른 가족 → `relates_to`
   - `about` → `discusses`
   - `supersedes` → `supersedes`
-  - 합쳐진 페이지 → 리다이렉트 페이지 + `redirects_to`
   - 나머지 → `mentions`
-- **쓰는 순서.** 페이지를 먼저 모두 쓰고 링크를 써요. 거절된 링크 하나는 건너뛰고 상태에만 남겨요.
-- **기존 미러와 겹칠 때.** 기억을 저장할 때 미러가 쓰는 기본 기억 페이지 대신 뇌가 가진 더 풍부한 페이지를 써요(`setMirrorPageSource`).
-- **주의.** 뇌 페이지에는 어머님의 **대화 속 말**도 들어가요.
-  - GBrain은 타치 전용 로컬 뇌로 쓰세요.
-  - GBrain에 임베딩이나 합성 제공자를 붙이면 그 제공자가 이 글을 받아요.
-  - 건강은 여전히 들어가지 않아요.
+- **쓰는 순서.** 페이지를 먼저 모두 쓰고 링크를 써요. 거절된 링크는 상태에 남기고 다음 전체 맞추기에서 다시 써요.
+- **주의.** 가족 GBrain에 임베딩이나 합성 제공자를 붙이면 그 제공자가 가족 투영을 받아요. 건강은 들어가지 않아요.
 
 ## 7. API와 화면
 
@@ -243,6 +245,7 @@ relation: "남편"
 | `brain:index` | 어머님·Director·가족 | 페이지 목록 + 통계(가족은 투영) |
 | `brain:page {slug}` | 같음 | 페이지 + 타임라인 + 링크 + GBrain 마크다운 (`projected` 표시) |
 | `brain:dream` | 어머님·Director | 정리 실행, 보고서 |
+| `brain:export` | 어머님·Director·가족 | GBrain 형식 묶음(zip)의 한 번만 쓰는 링크(가족은 투영). 감사 기록에 남아요 |
 | `brain:update` (push) | 볼 수 있는 slug만 | 바뀐 페이지 |
 
 `/brain?as=<persona>&p=<slug>` 화면 구성은 이래요.
@@ -250,6 +253,7 @@ relation: "남편"
 - **왼쪽**: 유형 필터, 검색, 페이지 목록(근거 수, 질문 배지)이에요.
 - **오른쪽**: 요약, "지금까지 알게 된 것"(근거 번호를 누르면 타임라인 항목으로 가요), 아직 여쭤볼 것, 링크(나가는·들어오는), 그리고 굵은 줄 아래 타임라인이에요.
 - **GBrain 마크다운 보기**: 페이지를 마크다운 원문으로 보여 줘요.
+- **내려받기**: 보는 사람이 볼 수 있는 페이지 전체를 GBrain 형식 묶음으로 받아요.
 - **실시간**: 어머님이 말하면 페이지가 그 자리에서 다시 쓰여요.
 - **가족**: 위에 "가족에게 공유된 기억만으로 만든 화면" 띠가 보여요.
 - **휴대폰**: 목록과 페이지를 오가요.
@@ -305,7 +309,9 @@ relation: "남편"
 - 정리 권한
 - 리셋하면 다시 만듦
 
-**`server/graph/gbrain.test.ts`**: 미러 v2 형식, 선언된 링크 타입, 뇌 페이지 우선, 거절된 링크 보고.
+**`server/gbrain/gbrain.test.ts`**: GBrain 형식(slug, 선언된 링크 타입), zip, 내려받기(어머님 전체 / 가족 투영), 가족 GBrain 동기화(투영만, 대화는 쓰기 0, 공유·비공개·삭제 반영, 완전 삭제, 맞추기, 장애 후 따라잡기).
+
+**`server/scripts/gbrain.test.ts`**: 실제 앱으로 끝까지. 동기화, 한 번만 쓰는 내려받기 링크, 감사 기록.
 
 ## 10. 한계와 다음 단계
 
@@ -313,7 +319,7 @@ relation: "남편"
   - 모음으로 끝나는 두 글자 이름이 조사와 바로 붙는 말('영희가')은 이름으로 읽지 않아요. 흔한 명사와 구분이 안 돼서예요. 아는 이름(가족·연락처·페이지)이면 읽어요.
   - LLM 추출 단계(규칙 결과에 더하고 원문과 대조해 확인)를 붙일 자리는 있어요(`ingestMessage`). 이번 환경에는 쓸 수 있는 LLM 키가 없어 넣지 않았어요.
 - **정정 범위.** 연도와 장소를 다뤄요. 사람 이름 정정은 아직이에요.
-- **GBrain 원문 문서.** 네트워크 제한으로 직접 읽지 못했어요. 그래서 공개된 스펙 요약, 검색 결과, 그리고 이미 검증된 미러 도구 스키마(gbrain 0.60)를 기준으로 맞췄어요.
+- **GBrain 원문 문서.** 네트워크 제한으로 직접 읽지 못했어요. 그래서 공개된 스펙 요약, 검색 결과, 그리고 이미 검증된 도구 스키마(gbrain 0.60)를 기준으로 맞췄어요. 실제 GBrain 확인 스크립트는 `npm run gbrain:check`예요.
 - **한 분의 뇌예요.** 어르신이 여러 분이면 소유자별로 저장소를 나누면 돼요(`ownerId`).
 
 ## 파일 지도
@@ -327,7 +333,9 @@ relation: "남편"
 | `server/memory/render.ts` | GBrain 마크다운 |
 | `server/memory/store.ts` | Postgres 저장(타임라인은 추가만, 쓰기 대기열 경유) |
 | `server/memory/text.ts` | 문구(ko/en), 조사 |
-| `server/memory/index.ts` | MemoryBrain: ingest, rebuild, context, view(투영), dream, 미러 페이지 |
-| `server/orchestrator/memoryBrain.ts` | 앱 연결: 호스트, 푸시, 미러, 정정 반영, 밤 정리 |
+| `server/memory/index.ts` | MemoryBrain: ingest, rebuild, context, view(투영), dream, GBrain 형식 페이지 |
+| `server/orchestrator/memoryBrain.ts` | 앱 연결: 호스트, 푸시, 가족 GBrain 동기화, 정정 반영, 밤 정리 |
+| `server/gbrain/*` | GBrain 형식, 내려받기 묶음, 가족 소유 GBrain 동기화, MCP 클라이언트 |
+| `server/orchestrator/brainExport.ts` | 내려받기: 범위 결정, 한 번만 쓰는 링크, 감사 기록 |
 | `web/src/pages/brain/*` | `/brain` 탐색기 |
 | `scripts/qa/brain-capture.ts` | 화면 캡처와 실시간 측정 |

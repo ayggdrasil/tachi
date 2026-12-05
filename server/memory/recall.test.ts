@@ -28,10 +28,10 @@ const LOOSE = { floor: 0.2, strong: 0.95, lead: 0.05, band: 0.05 };
 
 let dir: string; let db: Db; let mems: Memory[]; let brain: MemoryBrain; let graph: BrainGraph; let gen = 0;
 const sources = () => ({ memories: () => mems, page: (s: string) => brain.store.page(s), pages: () => brain.livePages(), gen: () => gen });
-function recallWith(embedder: Embedder, mirror?: { deepRecall: () => Promise<never[]> }) {
+function recallWith(embedder: Embedder) {
   return createRecall({
     graph, brain: () => brain, vectors: () => db.vectors, embedder, memories: () => mems, locale: () => 'ko', now: () => new Date('2026-11-26T05:00:00Z'),
-    mirror: mirror ? () => mirror as never : undefined, meaning: LOOSE,
+    meaning: LOOSE,
   });
 }
 
@@ -154,9 +154,8 @@ test('recall for family: shared memories only, never her private aliases or brai
   assert.deepEqual(wedding.lists.links, [], 'no brain pages for family');
 });
 
-test('recall: time phrases rank, a said year demotes the rest; the GBrain mirror only when nothing else is found', async () => {
-  const mirrorCalls: string[] = [];
-  const recall = recallWith(fakeEmbedder(256, SYN), { deepRecall: async () => { mirrorCalls.push('x'); return []; } });
+test('recall: time phrases rank, a said year demotes the rest; nothing found is nothing (no second store to ask)', async () => {
+  const recall = recallWith(fakeEmbedder(256, SYN));
   const r = await recall('영감이랑 1999년에', { semantic: 'never' });
   assert.equal(r.time?.label, '1999년');
   assert.equal(r.hits[0].memoryId, 'mem-graduation-1999');
@@ -165,9 +164,7 @@ test('recall: time phrases rank, a said year demotes the rest; the GBrain mirror
   assert.ok(young.time!.from <= 1976 && young.time!.to >= 1976, `${young.time?.from}-${young.time?.to}`);
   assert.deepEqual(young.hits.slice(0, 2).map(h => h.memoryId).sort(), ['mem-haeundae-1988', 'mem-wedding-1976'], '18–40: the wedding and the 해운대 summer');
   assert.equal(young.hits.at(-1)?.memoryId, 'mem-graduation-1999', 'she was 51 at the graduation');
-  assert.equal(mirrorCalls.length, 0);
-  await recall('오늘 점심 뭐 먹지');
-  assert.equal(mirrorCalls.length, 1);
+  assert.deepEqual((await recall('오늘 점심 뭐 먹지', { semantic: 'never' })).hits, []);
 });
 
 test('time phrases and remembering', () => {

@@ -106,13 +106,6 @@ function seedMemories(t: T): Memory[] {
   ];
 }
 
-function familyLinks(t: T): [string, string][] {
-  return [
-    [t('Youngsu Park', '박영수'), t('husband', '남편')], [t('Jieun Kim', '김지은'), t('daughter', '딸')], [t('Minjun Park', '박민준'), t('son', '아들')],
-    [t('Suyeon Lee', '이수연'), t('daughter-in-law', '며느리')], [t('Harin Park', '박하린'), t('granddaughter', '손녀')],
-  ];
-}
-
 function seedSessions(t: T): SessionLog[] {
   const mk = (id: string, hhmm: string, kind: SessionLog['kind'], title: string, category: SessionLog['category'], summary: string): SessionLog => {
     const s = at(1, hhmm);
@@ -188,9 +181,6 @@ export async function seed(locale: Locale = DEFAULT_LOCALE): Promise<void> {
   };
   db.kv.set('demo', demo);
 
-  // the optional GBrain mirror gets the seed too (queued; no-op when it is off)
-  for (const m of memories) ctx.mirror?.upsertMemory(m);
-  for (const [name, rel] of familyLinks(t)) ctx.mirror?.linkFamily(name, rel, users[0].name);
   // the memory brain is a pure function of the record: rebuild it from what was just seeded (the graph is drawn from it)
   try { ctx.memory?.rebuild(); } catch (e) { warn('memory brain seeding failed:', e); }
 }

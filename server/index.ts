@@ -22,7 +22,7 @@ console.log(`
 ${urls.map(u => `   ${st('boot.lan')}  ${u}`).join('\n') || `   ${st('boot.noNet')}`}
    ${st('boot.director')}  http://localhost:${PORT}/demo?key=${DIRECTOR_KEY}
    ${st('boot.model')}  ${active?.label ?? model.active}${active?.provider === 'mock' ? ` ${st('boot.offline')}\n             ${st('boot.connect', { url: `http://localhost:${PORT}` })}` : ''}
-   ${st('boot.graph')}  ${st('boot.graph.brain')}${ctx.mirror.status() ? ' + GBrain mirror' : ''}
+   ${st('boot.graph')}  ${st('boot.graph.brain')}${ctx.sync ? ' · GBrain sync → ' + ctx.sync.prefix + '/' : ''}
    Memory Book  http://localhost:${PORT}/book   ·   Ops  http://localhost:${PORT}/ops?key=${book.opsKey}
 `);
 

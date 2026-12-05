@@ -1,5 +1,5 @@
 // Real deletion (ARCHITECTURE §6): a deleted memory and a forgotten conversation leave the record, the memory brain,
-// the vectors, every screen and the GBrain mirror. No soft delete, no grace period. The audit log keeps who, what id,
+// the vectors, every screen and the family's GBrain (purged there, not soft-deleted). No soft delete, no grace period. The audit log keeps who, what id,
 // when and how much — never the content.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -77,7 +77,7 @@ export function deleteMemory(memoryId: ID, actor: ID): DeleteResult {
   if (ctx.db.vectors.get('memory', memoryId)) { ctx.db.vectors.delete('memory', memoryId); out.vectors++; }
   for (const s of f.deleted) if (ctx.db.vectors.get('page', s)) { ctx.db.vectors.delete('page', s); out.vectors++; }
   ctx.embeddings?.touchPages(f.touched);
-  ctx.mirror.deleteMemory(memoryId);
+  ctx.sync?.changed([...f.deleted, ...f.touched]);
 
   // 6 · every screen that could see it
   forViewers((s, v) => {
@@ -109,6 +109,7 @@ export function forgetMessage(messageId: ID, actor: ID): ForgetMessageResult {
   const f = ctx.memory.forgetMessage(messageId);
   for (const s of f.deleted) if (ctx.db.vectors.get('page', s)) ctx.db.vectors.delete('page', s);
   ctx.embeddings?.touchPages(f.touched);
+  ctx.sync?.changed([...f.deleted, ...f.touched]); // her conversation is not in the family projection: normally writes nothing
   const { payload: _p, quickReplies: _q, actions: _a, reactions: _r, replyTo: _rt, ...rest } = msg;
   updateMessage({ ...rest, text: '', deleted: true }); // gone from her chat, from Tachi's history, and from any rebuild
   const out = { messageId, entries: f.entries, links: f.links, pages: f.pages, aliases: f.aliases };

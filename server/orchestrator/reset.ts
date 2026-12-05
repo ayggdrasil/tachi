@@ -16,7 +16,6 @@ export async function resetDemo(locale?: Locale): Promise<void> {
     await runWithGen(gen, async () => {
       syncClock(0);
       ctx.db.wipe();
-      ctx.mirror?.clear();
       applyLocale(target);
       await seed(target);
       // personas still held by connected devices stay claimed
@@ -30,5 +29,6 @@ export async function resetDemo(locale?: Locale): Promise<void> {
     ctx.resetting = false;
   }
   ctx.embeddings?.backfill(); // the new seed's memories and pages
+  ctx.sync?.reconcile();      // the family's GBrain: the new projection, and nothing of the old one
   ctx.io?.emit('reset');
 }

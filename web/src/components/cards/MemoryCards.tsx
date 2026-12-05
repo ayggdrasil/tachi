@@ -143,7 +143,7 @@ export function RecallCard({ message, variant }: CardProps) {
         </div>
       )}
       {!senior && p.query && (
-        <details className="cd-tech"><summary>{t(p.via === 'gbrain' ? 'card.techInfoGbrain' : p.via === 'semantic' ? 'card.techInfoSemantic' : 'card.techInfo')}</summary><code className="mono cd-query">{p.query}</code></details>
+        <details className="cd-tech"><summary>{t(p.via === 'semantic' ? 'card.techInfoSemantic' : 'card.techInfo')}</summary><code className="mono cd-query">{p.query}</code></details>
       )}
       {p.alternatives.length > 0 && (
         <div className="cd-alt">

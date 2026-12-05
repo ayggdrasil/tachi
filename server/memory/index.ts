@@ -24,6 +24,7 @@ import type { ExtractedItem } from './extract';
 import { narrativeShown, type NarrativeInput } from './narrative';
 import { KinBrain, kinRowsFromStore, type KinRows } from './kin';
 import { renderMarkdown } from './render';
+import type { GbrainPage } from '../gbrain/format';
 import { mt, relationOf, type MKey } from './text';
 
 export type ViewerLevel = 'all' | 'kin' | 'none';
@@ -45,7 +46,7 @@ export interface BrainHost {
   contacts?(): { name: string; relation?: string }[];
   /** her past messages in the Tachi room, oldest first (replayed on rebuild) */
   seniorMessages(): { id: string; text: string; createdAt: string }[];
-  /** pages whose content changed (mirror + live explorer) */
+  /** pages whose content changed (live explorer, family sync, embeddings) */
   onChange?(slugs: string[], why: string): void;
 }
 
@@ -862,6 +863,11 @@ export class MemoryBrain {
   view(slug: string, viewerId: ID): BrainPageView | null {
     this.settle();
     if (this.host.viewerLevel(viewerId) !== 'all') return null; // the family: viewAs() → kin()
+    return this.fullView(slug);
+  }
+
+  /** Her view of one page (the caller has checked the audience). */
+  private fullView(slug: string): BrainPageView | null {
     const env = this.env();
     const base = env.page(slug);
     if (!base) return null;
@@ -921,31 +927,33 @@ export class MemoryBrain {
     try { this.host.onChange?.([...new Set(near.map(s => this.canonical(s)?.slug ?? s))], why); } catch { /* ignore */ }
   }
 
-  /**
-   * A page for the GBrain mirror: GBrain markdown with links under `linkPrefix`, and its typed outgoing links.
-   * A merged page becomes a redirect. The mirror is server-side (only Tachi holds the token); Tachi stays the gatekeeper.
-   */
-  mirrorPage(slug: string, linkPrefix?: string): { slug: string; content: string; links: { to: string; type: string; context: string }[] } | null {
-    const raw = this.store.page(slug);
-    if (!raw) return null;
-    if (raw.mergedInto) {
-      const into = this.canonical(raw.slug);
-      if (!into) return null;
-      const pre = linkPrefix ? `${linkPrefix.replace(/\/$/, '')}/` : '';
-      return {
-        slug: raw.slug,
-        content: `---\ntitle: ${JSON.stringify(raw.title)}\ntype: "note"\ntachi_kind: "redirect"\n---\n# ${raw.title}\n\n→ [${into.title}](${pre}${into.slug})\n`,
-        links: [{ to: into.slug, type: 'redirects_to', context: 'merged' }],
-      };
-    }
-    const env = this.env('all');
-    if (!env.visible(raw.slug)) return null;
-    const timeline = env.entries(raw.slug);
-    const links = { out: env.linksOut(raw.slug), in: env.linksIn(raw.slug) };
+  // ── GBrain format: the export bundle and the one-way sync to a family's own GBrain (server/gbrain) ──
+  //    Exactly what this audience sees in the explorer: her whole brain, or the family projection (kin()).
+
+  /** Every page this audience may see, as GBrain pages. Links in the markdown point under `linkPrefix`. */
+  async gbrainPagesAs(level: 'all' | 'kin', linkPrefix?: string): Promise<GbrainPage[]> {
+    this.settle();
+    const { slugs, view } = level === 'all' ? { slugs: this.env().pages().map(p => p.slug), view: (s: string) => this.fullView(s) } : await this.kinViewer();
+    return slugs.map(view).filter((v): v is BrainPageView => !!v).map(v => this.toGbrain(v, linkPrefix));
+  }
+
+  /** These pages as this audience may see them now: null where a page is not theirs to see (or no longer exists). */
+  async gbrainPagesFor(level: 'all' | 'kin', slugs: string[], linkPrefix?: string): Promise<Map<string, GbrainPage | null>> {
+    this.settle();
+    const view = level === 'all' ? (s: string) => this.fullView(s) : (await this.kinViewer()).view;
+    return new Map(slugs.map(s => { const v = view(s); return [s, v ? this.toGbrain(v, linkPrefix) : null]; }));
+  }
+
+  private async kinViewer(): Promise<{ slugs: string[]; view: (slug: string) => BrainPageView | null }> {
+    const kin = await this.kin();
+    return { slugs: kin.env().pages().map(p => p.slug), view: s => kin.view(s) };
+  }
+
+  private toGbrain(v: BrainPageView, linkPrefix?: string): GbrainPage {
     return {
-      slug: raw.slug,
-      content: renderMarkdown(raw, timeline, links, { locale: this.L, linkPrefix }),
-      links: links.out.map(l => ({ to: l.to, type: l.type, context: l.context })),
+      slug: v.page.slug, type: v.page.type, title: v.page.title,
+      content: linkPrefix ? renderMarkdown(v.page, v.timeline, v.links, { locale: this.L, linkPrefix }) : v.markdown,
+      links: v.links.out.map(l => ({ to: l.to, type: l.type, context: l.context })),
     };
   }
 

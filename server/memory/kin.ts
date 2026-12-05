@@ -63,6 +63,12 @@ export class KinBrain {
       if (r.narrative) this.narratives.set(r.slug, r.narrative as PageNarrative);
     }
     for (const p of this.bySlug.values()) if (p.mergedInto) { const c = this.canon(p.slug); if (c && c.slug !== p.slug) this.mergedFrom.set(c.slug, [...(this.mergedFrom.get(c.slug) ?? []), p.slug]); }
+    // "updated" means the newest thing the family can see: the page row's own time also moves when her conversation
+    // recompiles it, and that must not reach them (a timestamp is a signal too — on screen, in an export, in a sync)
+    for (const p of this.bySlug.values()) {
+      if (p.mergedInto) continue;
+      p.updatedAt = this.entries(p.slug).reduce((t, e) => (e.toldAt > t ? e.toldAt : t), '') || p.createdAt;
+    }
     // a family member's relation comes from family facts or the shared memories she is in — never from her conversation
     for (const p of this.bySlug.values()) {
       if (p.type !== 'person' || p.mergedInto) continue;

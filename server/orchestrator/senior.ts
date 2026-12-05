@@ -197,9 +197,7 @@ export async function commitMemory(room: Room, mem: Memory, ai: { model: string;
   try { ctx.memory.ingestMemory(mem); } catch (e) { warn('memory brain ingest failed (memory is saved):', e); }
   let delta: GraphDelta = { nodes: [], edges: [] };
   try { delta = ctx.graph.memoryDelta(mem); } catch (e) { warn('graph delta failed (memory is saved):', e); }
-  ctx.mirror.upsertMemory(mem);
   ctx.embeddings?.touchMemory(mem.id);
-  for (const p of mem.people) if (p.relation) ctx.mirror.linkFamily(p.name, p.relation, senior().name);
   emitMemory(mem);
   emitGraphDelta(delta, mem);
   logSeniorSession('memory', st('senior.sess.photoStory'), st('senior.sess.photoStorySummary', { title: mem.title }), mem.id);
@@ -479,7 +477,7 @@ async function doRecall(room: Room, text: string, keywords: string[]): Promise<v
   clearProactiveMemory();
   const saved = (h: { memoryId: ID }) => ctx.db.memories.get(h.memoryId)?.status === 'saved';
   // hybrid recall: her words for people ('영감' → 박영수), the pages her sentence resolves to, the time she names, and —
-  // only when names are not enough — meaning ('차가운 바다' → the 해운대 summer); the GBrain mirror last, if it is on
+  // only when names are not enough — meaning ('차가운 바다' → the 해운대 summer); nothing else
   const r = await withTyping(room.id, () => ctx.recall(text, { keywords, limit: 5 }));
   const hits = r.hits.filter(saved);
   const best = hits[0];

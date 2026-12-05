@@ -3,11 +3,11 @@
 import { BRAIN_DIRS, type BrainPage, type BrainPageType } from '../../shared/memoryBrain';
 import type { Locale, Memory } from '../../shared/types';
 import { findPlaces } from '../data/places';
-import { slugSegment } from '../graph/gbrain';
+import { slugSegment } from './slug';
 import type { EntityMention, KnownPerson } from './signals';
 import { RELATION_ALIASES, UNIQUE_RELATIONS, relationOf } from './text';
 
-/** Slugs match the GBrain mirror's (`people/박영수`, `places/busan-haeundae`, `memories/<id>`), so brain pages replace its plain ones. */
+/** `people/박영수`, `places/busan-haeundae`, `memories/<id>`: the same slug in the explorer, the export and a family's own GBrain. */
 export const slugOf = (type: BrainPageType, key: string): string => `${BRAIN_DIRS[type]}/${slugSegment(key)}`;
 export const SELF_SLUG = 'self/me';
 export const memorySlug = (memoryId: string) => slugOf('memory', memoryId);

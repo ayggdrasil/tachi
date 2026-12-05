@@ -48,6 +48,7 @@ An AI companion that turns a senior's old photos and stories into a living memor
   - 어머님이 공유한 기억만으로 다시 만든 화면을 봐요.
   - 어머님과 타치의 대화, 비공개 기억, 건강은 들어가지 않아요.
   - "아빠는 어떤 분이었어?"도 이 화면 기준으로 답해요.
+- **내려받기**: 화면 아래 버튼으로 GBrain 형식 마크다운 묶음(zip)을 받아요. 어머님은 전체, 가족은 가족 화면에 보이는 것만 받아요. 원하는 가족은 자기 GBrain에 가족 화면을 한 방향으로 받아 둘 수도 있어요([GBrain](#gbrain-download-and-one-way-family-sync-optional)).
 - **측정**: 메시지 반영 p50 15 ms, 열린 화면 갱신 27 ms.
 
 설계는 [docs/memory/DESIGN.md](docs/memory/DESIGN.md)에 있어요.
@@ -176,7 +177,7 @@ Migrations run at boot. A second process for the same household is refused (Post
 ### Privacy enforced by the database
 
 - Every piece of evidence, link and vector carries a scope (`senior_only`, `memory:<id>`, `household`). Row-level security keeps each household's rows to itself; the server runs as `tachi_app`, and everything the family sees is read as `tachi_family`, a role that can read four projection views and no table at all.
-- **Real deletion.** “이 기억 지우기” in her album, or “해운대 기억 지워줘” (asked once): the record, photo, cards, report rows, session logs, brain evidence, pages only it knew, narrative sentences citing it, vectors and the mirror page all go. “그 얘기는 잊어줘” forgets what her last message taught, and her words. `/api/audit?key=<director key>` lists who deleted what, with ids and counts only. See [§10.4](docs/memory/ARCHITECTURE.md).
+- **Real deletion.** “이 기억 지우기” in her album, or “해운대 기억 지워줘” (asked once): the record, photo, cards, report rows, session logs, brain evidence, pages only it knew, narrative sentences citing it, vectors and the page in a family-owned GBrain (purged) all go. “그 얘기는 잊어줘” forgets what her last message taught, and her words. `/api/audit?key=<director key>` lists who deleted what, with ids and counts only. See [§10.4](docs/memory/ARCHITECTURE.md).
 
 ### Real LLMs (optional)
 
@@ -210,31 +211,36 @@ Claude requests use `output_config.effort: "low"` for short, fast replies (Sonne
 
 Without keys Tachi runs on the deterministic **demo brain** (the UI marks those replies as “Basic reply” (기본 응답)). If a live call fails or times out mid-demo, that single reply falls back automatically.
 
-### GBrain memory mirror (optional)
+### GBrain: download and one-way family sync (optional)
 
-[GBrain](https://github.com/garrytan/gbrain) can sit next to Tachi as a **second memory store with deep recall**. The memory brain stays the source of truth (live graph, recall proof, every demo step); GBrain gets a write-through copy and answers only when the graph finds nothing by name:
+Tachi's own database is the only source of truth. [GBrain](https://github.com/garrytan/gbrain) is where the memory brain can **go**, never a second store Tachi reads from. See [ARCHITECTURE §10.5](docs/memory/ARCHITECTURE.md).
 
-- **Write-through.** Every saved memory becomes a page `tachi/memories/<id>`; people, places, eras, events, emotions and topics become pages under `tachi/people/`, `tachi/places/`, …, joined by typed links (`attended` for people in a memory, `mentions` + the Tachi relation as context for the rest, `relates_to` for family). Writes are queued in the background and never slow down or fail a Tachi flow.
-- **Deep recall.** “차가운 바다 기억나?” has no graph node by that name, so Tachi asks GBrain (`query`, memory pages only), maps the hit back to its own memory and shows the usual recall card, marked **GBrain 깊은 회상** with the GBrain query in place of the brain lookup. With a live model, the LLM senior agent gets the same fallback when it gathers candidate memories for a turn.
-- **Reset.** Demo reset soft-deletes everything under `tachi/` (restorable for 72 h in GBrain) and the re-seed is mirrored again.
-- **Memory brain pages.** With the [memory brain](docs/memory/DESIGN.md) on, the same slugs hold its richer pages in GBrain's own format (frontmatter, compiled truth, `---`, an append-only timeline), with typed links mapped to declared types (`partner_of` for her husband, `attended`, `discusses`, `supersedes`, `redirects_to`). These pages include her own words from conversation (never health), so keep the brain local and dedicated to Tachi.
+- **Download (always on).** **내려받기** at the bottom of `/brain` gives a zip of GBrain-format markdown: one `<slug>.md` per page (frontmatter, compiled truth, `---`, timeline), `links.json` (typed links), `manifest.json` and a README.
+  - She and the Director get **everything**.
+  - A family member gets **the family projection**, the same pages they see on screen: no private memories and nothing from her conversations with Tachi.
+  - The file comes through a one-time link (2 minutes, single use). The audit log records who exported which scope and the counts, never the content.
+- **One-way sync to a family-owned GBrain (off unless configured).** The family projection, and only that, is written to the family's own brain as pages and typed links (`attended`, `partner_of`, `discusses`, `supersedes`, `redirects_to`, …) under `<prefix>/`.
+  - Tachi never reads anything back.
+  - A page is written only when its content or links changed, so her conversations cause no write at all.
+  - A memory made private, deleted or forgotten is **purged** there (no soft delete).
+  - It reconciles in full at start, after a demo reset and after a privacy change, and retries in the background on failure without ever blocking a Tachi flow.
 
-GBrain needs [Bun](https://bun.sh) ≥ 1.4.4 and runs as its own process. Use a **dedicated brain** for Tachi (not the one your coding agent uses), and create the token before starting the server (a running PGLite server locks the brain):
+GBrain needs [Bun](https://bun.sh) ≥ 1.4.4 and runs as its own process. Create the token before starting the server (a running PGLite server locks the brain):
 
 ```bash
 bun install -g github:garrytan/gbrain#stable
 ```
 
 ```bash
-GBRAIN_HOME=~/tachi-brain gbrain init --pglite --no-embedding
+GBRAIN_HOME=~/family-brain gbrain init --pglite --no-embedding
 ```
 
 ```bash
-GBRAIN_HOME=~/tachi-brain gbrain auth create tachi --scopes read,write
+GBRAIN_HOME=~/family-brain gbrain auth create tachi --scopes read,write
 ```
 
 ```bash
-GBRAIN_HOME=~/tachi-brain gbrain serve --http --port 3131
+GBRAIN_HOME=~/family-brain gbrain serve --http --port 3131
 ```
 
 Then add to `.env`:
@@ -243,17 +249,16 @@ Then add to `.env`:
 TACHI_GBRAIN_URL=http://127.0.0.1:3131/mcp
 TACHI_GBRAIN_TOKEN=gbrain_...           # from `gbrain auth create`
 # optional
-TACHI_GBRAIN_PREFIX=tachi               # page subtree Tachi owns (reset deletes only this)
-TACHI_GBRAIN_TIMEOUT_MS=3000            # deep-recall deadline; on any error recall just says it hasn't heard that story
+TACHI_GBRAIN_PREFIX=tachi               # page subtree Tachi owns there (it purges only inside it)
+TACHI_GBRAIN_TIMEOUT_MS=10000           # per call
 ```
 
-`npm run gbrain:check` verifies a running brain end to end (mirror, typed links, graph recall vs. GBrain recall, cleanup) under a throwaway prefix. `/api/status` reports `memoryMirror` health (state + queued writes; error details only in the server log). If an existing database is started with GBrain for the first time, its memories are copied over once.
+`npm run gbrain:check` verifies the sync against a running brain under a throwaway prefix: the projection page for page, typed links, sharing and unsharing, then cleanup. `/api/status` reports `memorySync` (`state`, `pages`, `pending`; error details only in the server log).
 
 Things to know:
 
-- **Privacy stays in Tachi.** GBrain has no notion of 가족 공개 / 나만 보기, so Tachi never hands it the decision: only the server holds the token, pages carry no visibility flag and no photo URL (uploaded photos are capability URLs), health data is never mirrored, and every GBrain hit is re-checked against Tachi's own memories before it is shown. Deep recall is used only in the senior's own room.
-- **Data leaving the machine.** A keyless brain (`--no-embedding`) keeps everything local. If you configure embedding, reranking or synthesis providers in GBrain, they receive memory text.
-- **Korean search.** Without embeddings GBrain matches Korean by keyword (its CJK path; no particle stemming), so it adds recall over summaries and full story text. Real meaning-based recall (“바닷가” → 해운대) needs an embedding provider in GBrain.
+- **Only what the family may see.** The sync and the family download use the same projection as the family's `/brain` screen, read through the database's family views. Pages carry no visibility flag, no photo URL (uploaded photos are capability URLs) and no health data.
+- **Data leaving the machine.** A keyless brain (`--no-embedding`) keeps everything local. If the family configures embedding, reranking or synthesis providers in their GBrain, those providers receive the projection.
 
 ## The 90-second demo
 
@@ -322,8 +327,7 @@ web (Vite + React 19)                     server (Node + tsx)
 - `server/brain/` — Gemini (OpenAI-compatible endpoint), Anthropic Messages API & OpenAI Chat Completions via `fetch`, runtime model switching, Korean prompts, offline heuristics with identical return types.
 - `server/db/` — PostgreSQL store: PGLite (embedded, `data/pg`) by default, a managed Postgres with `DATABASE_URL`. One process owns a household (advisory lock) and serves reads from its in-memory working set; writes go to Postgres in order through a write-behind queue and are flushed on shutdown. An old `data/tachi.db` is imported once. See [docs/memory/ARCHITECTURE.md §10.1](docs/memory/ARCHITECTURE.md).
 - `server/memory/graph.ts` — the memory graph as a view of the memory brain: one node per brain page (`Memory, Person, Place, Era, Event, Topic` + `Emotion` facets), edges `APPEARS_IN, TAKEN_AT, IN_ERA, ABOUT, EVOKES, MENTIONS` from each saved memory and `FAMILY_OF` from the brain. Nothing is stored, so it never drifts from the record. See [docs/memory/ARCHITECTURE.md §10.2](docs/memory/ARCHITECTURE.md).
-- `server/graph/mirror.ts` — the optional GBrain mirror (`ctx.mirror`).
-- `server/graph/gbrain.ts` — optional GBrain mirror: MCP client for `gbrain serve --http`, Memory → pages + typed links, background write queue, deep recall (see [GBrain memory mirror](#gbrain-memory-mirror-optional)).
+- `server/gbrain/` — GBrain as an export target: page format and link types (`format.ts`), MCP client for `gbrain serve --http` (`client.ts`), the GBrain-format download bundle (`export.ts`), the optional one-way family sync (`sync.ts`) (see [GBrain](#gbrain-download-and-one-way-family-sync-optional)).
 - Privacy is enforced where context is assembled (family Q&A, reports, bootstrap, socket fan-out).
 
 ## Scripts
@@ -336,7 +340,7 @@ web (Vite + React 19)                     server (Node + tsx)
 | `npm run typecheck` | TypeScript check |
 | `npm test` | Unit tests (brain, graph, providers) + flow, security, P0 and end-to-end smoke suites |
 | `npx tsx server/scripts/smoke.ts` | End-to-end socket smoke test of the whole demo |
-| `npm run gbrain:check` | Live check of the optional GBrain mirror against a running `gbrain serve --http` (needs `TACHI_GBRAIN_URL` / `TACHI_GBRAIN_TOKEN`) |
+| `npm run gbrain:check` | Live check of the optional one-way family sync against a running `gbrain serve --http` (needs `TACHI_GBRAIN_URL` / `TACHI_GBRAIN_TOKEN`) |
 | `npm run qa:capture` | Rehearse the whole script against a running server (`BASE`, `TACHI_DIRECTOR_KEY`), print per-step seconds, capture phone screenshots, assert primary actions are above the fold (needs `playwright`) |
 | `npm run qa:review` | Send source + screenshots to GPT‑6.1 Sol (reasoning `xhigh`, background mode) for a structured review → `docs/reviews/` |
 | `npm run design:detect` | impeccable anti-pattern detector over the web source |

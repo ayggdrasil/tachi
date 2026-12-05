@@ -164,9 +164,9 @@ export interface RecallCardPayload {
   memory: Memory;
   matched: string[];            // matched keywords / node names
   path: GraphPath;              // e.g. 불국사 ←TAKEN_AT− 기억 −APPEARS_IN← 박영수
-  query?: string;               // the lookup that found it (brain page + link, or the GBrain query), shown small under the card
+  query?: string;               // the lookup that found it (brain page + link, or the embedding match), shown small under the card
   alternatives: { memoryId: ID; title: string }[];
-  via?: 'graph' | 'semantic' | 'gbrain'; // 'semantic': found by meaning (embeddings); 'gbrain': the optional GBrain mirror (no graph path; query holds its query)
+  via?: 'graph' | 'semantic';   // 'semantic': found by meaning (embeddings)
 }
 
 export interface TripStop {
@@ -577,6 +577,8 @@ export interface ClientToServerEvents {
   /** memory brain (GBrain-style pages of her life): senior & Director see all; family a projection from shared memories; others nothing */
   'brain:index': (p: Record<string, never>, ack: (r: { rows: BrainPageRow[]; stats: BrainStats } | { error: string }) => void) => void;
   'brain:page': (p: { slug: string }, ack: (r: BrainPageView | { error: string }) => void) => void;
+  /** the brain as GBrain-format markdown (zip): senior & Director all, family their projection; a one-time download link */
+  'brain:export': (p: Record<string, never>, ack: (r: { url: string; name: string; scope: 'all' | 'family'; pages: number; links: number; bytes: number } | { error: string }) => void) => void;
   /** senior / Director: run the maintenance pass now (merge, cross-reference, recompile, report page) */
   'brain:dream': (p: Record<string, never>, ack: (r: DreamReport | { error: string }) => void) => void;
   'demo:invite': (p: { roomId: ID; contactId: ID }) => void;  // director invites a phonebook contact (demo beat for the invite flow)          // set the virtual clock to today HH:MM (null = real time); director only

@@ -10,11 +10,18 @@ import type { BrainPage, BrainPageType } from '../../shared/memoryBrain';
 import type { GraphDelta, GraphEdge, GraphNode, GraphNodeLabel, GraphPath, GraphRelType, Locale, Memory, User } from '../../shared/types';
 import type { GraphSearchHit, MemoryGraph } from '../graph/contract';
 import { placeById } from '../data/places';
-import { memoryProps } from '../graph/delta';
-import { slugSegment } from '../graph/gbrain';
+import { slugSegment } from './slug';
 import type { BrainStore } from './store';
 import { SELF_SLUG, knownPeople, memoryEra, memorySlug, placeKey, resolvePerson, slugOf } from './resolve';
 import { relationOf } from './text';
+
+/** What a memory node carries for the screens (the card and the inspector read these). */
+function memoryProps(m: Memory): Record<string, unknown> {
+  return {
+    memoryId: m.id, title: m.title, summary: m.summary, story: m.story, year: m.year ?? null, era: m.era ?? null, season: m.season ?? null,
+    visibility: m.visibility, photoUrl: m.photoUrl ?? null, createdAt: m.createdAt,
+  };
+}
 
 export interface GraphHost {
   locale(): Locale;

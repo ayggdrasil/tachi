@@ -52,6 +52,8 @@
 .mb-empty { padding: 24px; text-align: center; color: var(--text-3); }
 .mb-side-foot { border-top: 1px solid var(--mb-line); padding: 12px 16px 14px; display: grid; gap: 8px; }
 .mb-side-foot p { margin: 0; line-height: 1.45; }
+.mb-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mb-actions .mb-btn { flex: 1 1 auto; }
 .mb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border-strong) !important; background: var(--bg) !important; font-weight: 500; }
 .mb-btn:hover:not(:disabled) { background: var(--hover) !important; }
 .mb-btn:disabled { opacity: .55; cursor: default; }

@@ -7,7 +7,7 @@
 // fused with reciprocal-rank fusion (k = 60). Privacy: every list is limited to the memories this viewer may see; family
 // ('kin') never uses her private aliases or brain-page vectors (those carry what she said in conversation).
 import type { GraphNode, Locale, Memory } from '../../shared/types';
-import type { GraphSearchHit, MemoryGraph, Mirror } from '../graph/contract';
+import type { GraphSearchHit, MemoryGraph } from '../graph/contract';
 import type { VectorRepo } from '../db/vectors';
 import type { Embedder } from './embedder';
 import type { MemoryBrain } from './index';
@@ -21,7 +21,6 @@ export interface RecallDeps {
   memories(): Memory[];
   locale(): Locale;
   now(): Date;
-  mirror?(): Mirror | undefined;
   /** meaning-hit acceptance (defaults: SEMANTIC, calibrated on Gemini); tests with a fake embedder pass their own */
   meaning?: Partial<typeof SEMANTIC>;
 }
@@ -179,10 +178,6 @@ export function createRecall(d: RecallDeps) {
       }
     }
 
-    // nothing at all: the optional GBrain mirror (P5 removes it)
-    if (!result.hits.length) {
-      try { result.hits = (await d.mirror?.()?.deepRecall(text, { visibleMemoryIds: visible, limit })) ?? []; } catch { /* [] */ }
-    }
     result.ms.total = performance.now() - t0;
     return result;
   };

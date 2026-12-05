@@ -1,5 +1,5 @@
 // Glue between the Memory Brain (server/memory) and the running app: the host adapter, live explorer pushes,
-// the GBrain mirror, corrections she makes in conversation, and the nightly maintenance pass.
+// the family's GBrain sync, corrections she makes in conversation, and the nightly maintenance pass.
 import { SENIOR_ID, SENIOR_ROOM_ID } from '../../shared/constants';
 import type { ID, Memory } from '../../shared/types';
 import { MemoryBrain, type MemoryPatch } from '../memory/index';
@@ -10,6 +10,8 @@ import { createRecall } from '../memory/recall';
 import { extractionPrompt, verifyExtraction } from '../memory/extract';
 import { narrativePrompt, verifyNarrative } from '../memory/narrative';
 import { HEALTH_RE } from '../memory/signals';
+import { GbrainSync, type SyncMemo, type SyncOptions } from '../gbrain/sync';
+import { gbrainOptionsFromEnv, type GbrainOptions } from '../gbrain/client';
 import { ctx } from './ctx';
 import { emitGraphDelta, emitMemory, forViewers, isStale, memoryVisibleToFamily, now, seesAll, senior, viewerIsKin } from './core';
 import { getLocale } from './locale';
@@ -21,7 +23,7 @@ export function createMeaning(embedder: Embedder = geminiEmbedder()): Pick<typeo
     memories: () => ctx.db.memories.all(), page: s => ctx.memory?.store.page(s), pages: () => ctx.memory?.livePages() ?? [], gen: () => ctx.gen,
   });
   const recall = createRecall({
-    graph: ctx.graph, brain: () => ctx.memory, vectors: () => ctx.db.vectors, embedder, memories: () => ctx.db.memories.all(), locale: getLocale, now, mirror: () => ctx.mirror,
+    graph: ctx.graph, brain: () => ctx.memory, vectors: () => ctx.db.vectors, embedder, memories: () => ctx.db.memories.all(), locale: getLocale, now,
   });
   return { embedder, embeddings, recall };
 }
@@ -46,7 +48,7 @@ export function createMemoryBrain(): MemoryBrain {
     seniorMessages: () => ctx.db.messages.byRoom(SENIOR_ROOM_ID, 5000)
       .filter(m => m.senderId === SENIOR_ID && !m.deleted && typeof m.text === 'string' && m.text.trim())
       .map(m => ({ id: m.id, text: m.text!, createdAt: m.createdAt })),
-    onChange: (slugs, why) => { pushUpdate(slugs, why); mirror(slugs); ctx.embeddings?.touchPages(slugs); if (!why.startsWith('narrative')) scheduleNarratives(slugs, why); },
+    onChange: (slugs, why) => { pushUpdate(slugs, why); syncFamily(slugs, why); ctx.embeddings?.touchPages(slugs); if (!why.startsWith('narrative')) scheduleNarratives(slugs, why); },
   });
 }
 
@@ -66,11 +68,25 @@ function pushUpdate(slugs: string[], why: string): void {
   });
 }
 
-/** Brain pages replace the GBrain mirror's plain pages (same slugs), rendered in GBrain format. No-op without GBrain. */
-function mirror(slugs: string[]): void {
-  if (!ctx.mirror?.status()) return;
-  const pages = slugs.map(s => ctx.memory.mirrorPage(s, ctx.mirror.prefix())).filter((p): p is NonNullable<typeof p> => !!p);
-  if (pages.length) ctx.mirror.putPages(pages);
+/**
+ * The family's own GBrain follows their projection. Her conversation never changes what the family can see (chat
+ * evidence is not in the projection), so it is not even looked at; anything else is compared and written if it differs.
+ */
+function syncFamily(slugs: string[], why: string): void {
+  if (!ctx.sync || isStale() || ctx.resetting || why === 'chat' || why === 'narrative-own') return;
+  ctx.sync.changed(slugs);
+}
+
+/**
+ * The family's own GBrain, if configured (TACHI_GBRAIN_URL + TACHI_GBRAIN_TOKEN): fed from the family projection
+ * (family_* views), rendered for GBrain with links under its prefix. What was written is remembered in kv.
+ */
+export function createFamilySync(gb: (GbrainOptions & SyncOptions) | undefined = gbrainOptionsFromEnv()): GbrainSync | undefined {
+  if (!gb) return undefined;
+  return new GbrainSync(gb, {
+    all: prefix => ctx.memory.gbrainPagesAs('kin', prefix),
+    some: (slugs, prefix) => ctx.memory.gbrainPagesFor('kin', slugs, prefix),
+  }, { get: () => ctx.db.kv.get<SyncMemo>('gbrain-sync'), set: v => ctx.db.kv.set('gbrain-sync', v) }, gb);
 }
 
 /**
@@ -192,7 +208,6 @@ export async function applyMemoryPatch(p: MemoryPatch): Promise<Memory | undefin
   ctx.memory.ingestMemory(next); // first: the graph below is drawn from the brain
   emitMemory(next);
   try { emitGraphDelta(ctx.graph.memoryDelta(next), next); } catch (e) { warn('graph update after correction failed:', e); }
-  ctx.mirror.upsertMemory(next);
   ctx.embeddings?.touchMemory(next.id);
   return next;
 }

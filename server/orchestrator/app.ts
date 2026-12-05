@@ -12,14 +12,13 @@ import QRCode from 'qrcode';
 import { nanoid } from 'nanoid';
 import { Server } from 'socket.io';
 import { createBrain } from '../brain/index';
-import { createMirror } from '../graph/mirror';
 import { openDb } from '../db';
 import { seed } from '../db/seed';
 import { ctx, type IO } from './ctx';
 import type { Brain } from '../brain/contract';
 import { st } from '../i18n';
 import { applyLocale, resolveBootLocale } from './locale';
-import { installGuards, memoryVisibleToFamily, senior, syncClock } from './core';
+import { installGuards, memoryVisibleToFamily, syncClock } from './core';
 import { attachSocketHandlers, preflightModel } from './socket';
 import { connectApiKey, isLocalRequest, llmStatus } from './llmKeys';
 import { startTicker, stopTicker } from './proactive';
@@ -27,7 +26,10 @@ import { log, warn } from '../util/misc';
 import type { Locale, ModelKey } from '../../shared/types';
 import type { AddressInfo } from 'node:net';
 import { mountBook, type MountOptions } from '../book/routes';
-import { createMeaning, createMemoryBrain, createMemoryGraph } from './memoryBrain';
+import { createFamilySync, createMeaning, createMemoryBrain, createMemoryGraph } from './memoryBrain';
+import type { GbrainOptions } from '../gbrain/client';
+import type { SyncOptions } from '../gbrain/sync';
+import { takeBrainExport } from './brainExport';
 import type { Embedder } from '../memory/embedder';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -50,6 +52,8 @@ export interface AppOptions {
   book?: Partial<Pick<MountOptions, 'llm' | 'now' | 'opsKey' | 'tickMs'>>;
   /** inject the embedding provider (tests); defaults to Gemini when a key is configured */
   embedder?: Embedder;
+  /** the family's own GBrain (tests): options, or false for none; defaults to TACHI_GBRAIN_URL / TACHI_GBRAIN_TOKEN */
+  gbrain?: (GbrainOptions & SyncOptions) | false;
 }
 
 export async function createApp(opts: AppOptions = {}) {
@@ -70,13 +74,12 @@ export async function createApp(opts: AppOptions = {}) {
   });
   ctx.memory = createMemoryBrain();
   ctx.graph = createMemoryGraph();
-  ctx.mirror = createMirror({ memories: () => ctx.db.memories.all(), memoryNode: m => ctx.graph.memoryNode(m) });
   Object.assign(ctx, createMeaning(opts.embedder));
   ctx.lanUrls = lanUrls(port);
   ctx.resetting = false;
-  ctx.mirror.start();
-  // the GBrain mirror writes the brain's richer page (compiled truth + timeline) wherever one exists
-  ctx.mirror.setPageSource(slug => ctx.memory.mirrorPage(slug, ctx.mirror.prefix())?.content);
+  // the family's own GBrain (optional): a one-way copy of their projection; Tachi never reads it back
+  ctx.sync?.stop();
+  ctx.sync = opts.gbrain === false ? undefined : createFamilySync(opts.gbrain);
   (ctx as unknown as { __guarded?: boolean }).__guarded = false;
   installGuards();
 
@@ -86,19 +89,17 @@ export async function createApp(opts: AppOptions = {}) {
   if (!ctx.db.users.all().length) await seed(boot.locale);
   else if (boot.reseed) { // the stored data is in another language: switch it
     ctx.db.wipe();
-    ctx.mirror.clear();
     applyLocale(boot.locale);
     await seed(boot.locale);
   } else {
-    const saved = ctx.db.memories.all().filter(x => x.status === 'saved');
     // an existing database from before the memory brain (or after a crash mid-reset): build it from the record once.
     // The graph needs nothing: it is drawn from the brain and the record.
     if (ctx.memory.store.counts().pages === 0) { try { ctx.memory.rebuild(); } catch (e) { warn('memory brain rebuild failed:', e); } }
     // pages whose newest evidence never got compiled (the process stopped between the two): rewrite them now
     else { try { ctx.memory.settleStale(); } catch (e) { warn('memory brain settle failed:', e); } }
-    // GBrain switched on for an existing database: copy the memories over once (background, never blocks boot)
-    void ctx.mirror.backfill(saved, senior().name);
   }
+  // the family's GBrain catches up with whatever changed while it was off (background, never blocks boot)
+  ctx.sync?.start();
   // meaning vectors for anything not embedded yet (background; nothing is sent without a Gemini key)
   ctx.embeddings.backfill();
   const demo = ctx.db.kv.get<import('../../shared/types').DemoState>('demo');
@@ -177,14 +178,23 @@ export async function createApp(opts: AppOptions = {}) {
     if (!dirKey || req.query.key !== dirKey) { res.status(403).json({ error: 'director only' }); return; }
     try { res.json(await ctx.db.audit.list(200)); } catch (e) { res.status(500).json({ error: String(e) }); }
   });
+  // the brain export behind a one-time link (made by the socket call `brain:export`, which checks who is asking)
+  app.get('/api/brain/export/:token', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const b = takeBrainExport(String(req.params.token));
+    if (!b) { res.status(404).json({ error: 'expired' }); return; }
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${b.name}"`);
+    res.end(b.zip);
+  });
   app.get('/api/status', (_req, res) => {
-    const mirror = ctx.mirror.status();
+    const sync = ctx.sync?.status();
     res.json({
       ok: true, graphEngine: ctx.graph.engine, model: ctx.brain.getModelState().active,
       // how privacy is enforced by the database: RLS per household always; the family role (views only) where roles exist
       privacy: { rls: ctx.db.guard.rls, familyRole: ctx.db.guard.roles },
       // health only: this endpoint is open on the LAN, and URLs / error texts can carry slugs (names); details go to the server log
-      memoryMirror: mirror ? { engine: mirror.engine, state: mirror.state, pending: mirror.pending } : null,
+      memorySync: sync ? { engine: sync.engine, state: sync.state, pages: sync.pages, pending: sync.pending } : null,
     });
   });
 
@@ -231,6 +241,7 @@ export async function createApp(opts: AppOptions = {}) {
     await io.close();
     if (server.listening) await new Promise<void>(r => server.close(() => r()));
     try { ctx.memory?.settle(); } catch { /* compiled truth is derived: rewritten at next boot */ }
+    await ctx.sync?.drain();
     try { await ctx.db.close(); } catch { /* already closed */ }
   };
   if (!opts.quiet) log('app ready');

@@ -25,6 +25,7 @@ import { nowIso } from '../util/misc';
 import { resetDemo } from './reset';
 import { connectApiKey } from './llmKeys';
 import { sleep, warn } from '../util/misc';
+import { prepareBrainExport } from './brainExport';
 
 const busy = (): string => st('err.busy');
 
@@ -204,6 +205,13 @@ export function attachSocketHandlers(io: IO): void {
       const slug = typeof p?.slug === 'string' ? p.slug.slice(0, 200) : '';
       try { const v = slug ? await ctx.memory.viewAs(slug, u) : null; ack(v ?? { error: st('brain.notFound') }); } catch (e) { warn('brain:page failed:', e); ack({ error: st('err.generic') }); }
     });
+    // the brain as a GBrain-format bundle: hers in full, the family's projection, nothing for anyone else (brainExport.ts)
+    sock.on('brain:export', async (_p, ack) => {
+      const u = uid();
+      if (typeof ack !== 'function') return;
+      if (!u || ctx.resetting) { ack({ error: st('err.connectFirst') }); return; }
+      try { const r = await prepareBrainExport(u); ack(r ?? { error: st('brain.denied') }); } catch (e) { warn('brain:export failed:', e); ack({ error: st('err.generic') }); }
+    });
     sock.on('brain:dream', (_p, ack) => {
       const u = uid();
       if (typeof ack !== 'function') return;
@@ -300,6 +308,7 @@ export function attachSocketHandlers(io: IO): void {
         ctx.db.kv.set('privacy', priv);
         if (p.category === 'memory' && p.visibility === 'private') rotateHiddenPhotos();
         resyncFamilyViewers(); // privacy:update + health to everyone, projected re-hello for family clients
+        ctx.sync?.reconcile(); // a whole category changed: the family's GBrain compares everything
       }, sock);
     });
     sock.on('memory:visibility', p => { const u = uid(); if (u && p) safe('memory:visibility', () => setMemoryVisibility(u, p.memoryId, p.visibility), sock); });
