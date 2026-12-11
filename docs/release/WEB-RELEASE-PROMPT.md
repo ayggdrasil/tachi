@@ -14,8 +14,9 @@
 ## 0. 시작 전 준비 (사람이 할 일)
 
 - **에이전트 팀 켜기**
-  - 실험 기능이라 기본으로 꺼져 있다. 환경 변수 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`을 넣는다.
-  - 클라우드 세션은 환경 설정의 환경 변수에, 로컬 CLI는 `settings.json`의 `env`에 넣는다.
+  - 실험 기능이라 기본으로 꺼져 있다. 켜는 값은 `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`이다.
+  - **이 저장소에는 이미 넣어 두었다**: `.claude/settings.json`의 `env`. 이 브랜치로 여는 세션은 클라우드든 로컬이든 켜진다.
+  - 그래도 켜지지 않으면 클라우드 환경 설정의 환경 변수에 같은 값을 넣는다.
   - 팀은 대화형 세션에서만 만들어진다. `-p`나 SDK로 돌리면 일반 서브에이전트로 돈다.
   - 문서: <https://code.claude.com/docs/en/agent-teams.md>
 - **브랜치**
